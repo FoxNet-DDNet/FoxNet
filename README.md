@@ -1,5 +1,8 @@
 ### FoxNet, a DDNet server modification
 
+> [!IMPORTANT]
+> Do NOT launch a server with an existing database configured, it will not work!
+
 Standalone command relay build and deployment: [docs/command-relay.md](docs/command-relay.md).
 
 # Features
