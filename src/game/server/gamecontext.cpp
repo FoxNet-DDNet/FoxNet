@@ -1266,10 +1266,22 @@ void CGameContext::AbortVoteKickOnDisconnect(int ClientId)
 		m_VoteEnforce = VOTE_ENFORCE_ABORT;
 }
 
+// <FoxNet
+bool CGameContext::IsMapVote() const
+{
+	return str_find_nocase(m_aVoteCommand, "sv_map ") || str_find_nocase(m_aVoteCommand, "change_map ") || str_find_nocase(m_aVoteCommand, "random_map") || str_find_nocase(m_aVoteCommand, "random_unfinished_map");
+}
+// FoxNet>
+
 bool CGameContext::IsVetoEligible(int ClientId) const
 {
 	if(IsKickVote() || IsSpecVote() || !g_Config.m_SvVoteVetoTime)
 		return false;
+
+	// <FoxNet
+	if(g_Config.m_SvVoteVetoMapOnly && !IsMapVote())
+		return false;
+	// FoxNet>
 
 	const CPlayer *pPlayer = m_apPlayers[ClientId];
 	if(!pPlayer || pPlayer->IsAfk() || pPlayer->GetTeam() == TEAM_SPECTATORS)

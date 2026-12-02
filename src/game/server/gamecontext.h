@@ -824,6 +824,7 @@ public:
 	bool IsOptionVote() const { return m_VoteType == VOTE_TYPE_OPTION; }
 	bool IsKickVote() const { return m_VoteType == VOTE_TYPE_KICK; }
 	bool IsSpecVote() const { return m_VoteType == VOTE_TYPE_SPECTATE; }
+	bool IsMapVote() const;
 
 	bool IsRunningVote(int ClientId) const;
 	bool IsRunningKickOrSpecVote(int ClientId) const;
