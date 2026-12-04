@@ -167,7 +167,7 @@ public:
 	int m_HatItemFlags = 0;
 
 	bool m_ShowWeaponDrops = true;
-	bool m_WeaponDropsUsingVoteNo = true;
+	bool m_WeaponDropsUsingVoteNo = false;
 
 	class CCosmeticConfig
 	{
