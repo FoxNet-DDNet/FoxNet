@@ -563,6 +563,10 @@ void CGameContext::OnLogin(int ClientId)
 		return;
 	pPlayer->m_LastReport = Server()->Tick();
 
+	// The loaded configs are copied in raw, so re-apply spawn solo through the setter
+	if(!pPlayer->Acc()->m_Configs.m_UseSpawnSolo)
+		pPlayer->SetUseSpawnSolo(false);
+
 	if(PlayerAccountEligible(ClientId) && pPlayer->GetTeam() == TEAM_SPECTATORS)
 	{
 		SendMovingTilesInfo(ClientId);
