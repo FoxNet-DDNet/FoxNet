@@ -1374,6 +1374,36 @@ void CGameContext::ConPowerups(IConsole::IResult *pResult, void *pUserData)
 		pPlayer->SendChat("Powerups are now shown");
 }
 
+void CGameContext::ConSpawnSolo(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameContext *pSelf = (CGameContext *)pUserData;
+
+	CPlayer *pPlayer = pSelf->m_apPlayers[pResult->m_ClientId];
+	if(!pPlayer)
+		return;
+
+	pPlayer->SetUseSpawnSolo(!pPlayer->Acc()->m_Configs.m_UseSpawnSolo);
+	if(pPlayer->Acc()->m_Configs.m_UseSpawnSolo)
+		pPlayer->SendChat("Spawn-solo is now enabled");
+	else
+		pPlayer->SendChat("Spawn-solo is now disabled");
+}
+
+void CGameContext::ConDistractingEffects(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameContext *pSelf = (CGameContext *)pUserData;
+
+	CPlayer *pPlayer = pSelf->m_apPlayers[pResult->m_ClientId];
+	if(!pPlayer)
+		return;
+
+	pPlayer->SetHideDistractingEffects(!pPlayer->Acc()->m_Configs.m_HideDistractingEffects);
+	if(pPlayer->Acc()->m_Configs.m_HideDistractingEffects)
+		pPlayer->SendChat("Distracting effects are now hidden");
+	else
+		pPlayer->SendChat("Distracting effects are now shown");
+}
+
 void CGameContext::ConCosmetics(IConsole::IResult *pResult, void *pUserData)
 {
 	CGameContext *pSelf = (CGameContext *)pUserData;
@@ -1997,6 +2027,8 @@ void CGameContext::RegisterFoxNetCommands()
 
 	Console()->Register("powerups", "", CFGFLAG_CHAT, ConPowerups, this, "Hide/show powerups");
 	Console()->Register("cosmetics", "", CFGFLAG_CHAT, ConCosmetics, this, "Hide/show all cosmetics");
+	Console()->Register("spawnsolo", "", CFGFLAG_CHAT, ConSpawnSolo, this, "Enable/disable getting solo on spawn");
+	Console()->Register("hidedistracting", "", CFGFLAG_CHAT, ConDistractingEffects, this, "Hide/show distracting effects");
 
 	// Misc
 	Console()->Register("random_pos", "?v[id]", CFGFLAG_SERVER, ConRandomPlayerSpread, this, "Set player' (id) position to a random one");

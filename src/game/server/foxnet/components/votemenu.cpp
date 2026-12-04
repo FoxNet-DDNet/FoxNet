@@ -322,12 +322,12 @@ bool CVoteMenu::IsCustomVoteOption(const CNetMsg_Cl_CallVote *pMsg, int ClientId
 		}
 		if(IsOption(pVote, SETTINGS_SPAWN_SOLO))
 		{
-			Acc.m_Configs.m_UseSpawnSolo = !Acc.m_Configs.m_UseSpawnSolo;
+			pPlayer->SetUseSpawnSolo(!Acc.m_Configs.m_UseSpawnSolo);
 			return true;
 		}
 		if(IsOption(pVote, SETTINGS_HIDE_DISTRACTING_EFFECTS))
 		{
-			Acc.m_Configs.m_HideDistractingEffects = !Acc.m_Configs.m_HideDistractingEffects;
+			pPlayer->SetHideDistractingEffects(!Acc.m_Configs.m_HideDistractingEffects);
 			return true;
 		}
 		if(IsOption(pVote, SETTINGS_FAST_INPUTS))

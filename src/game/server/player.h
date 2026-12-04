@@ -591,6 +591,8 @@ public:
 	// Player Settings
 	// void SetHideCosmetics(bool Active);
 	void SetHidePowerUps(bool Active);
+	void SetHideDistractingEffects(bool Active);
+	void SetUseSpawnSolo(bool Active);
 
 	// Death Effect
 	void SetDeathEffect(EDeathEffect Type);

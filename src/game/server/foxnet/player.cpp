@@ -1178,6 +1178,23 @@ void CPlayer::SetHidePowerUps(bool Active)
 	Acc()->m_Configs.m_HidePowerUps = Active;
 }
 
+void CPlayer::SetHideDistractingEffects(bool Active)
+{
+	Acc()->m_Configs.m_HideDistractingEffects = Active;
+}
+
+void CPlayer::SetUseSpawnSolo(bool Active)
+{
+	Acc()->m_Configs.m_UseSpawnSolo = Active;
+	if(Active)
+		return;
+
+	// Drop an active spawn solo right away instead of waiting for the next spawn
+	CCharacter *pChr = GetCharacter();
+	if(pChr && pChr->Core()->m_SpawnSolo)
+		pChr->SetSpawnSolo(false);
+}
+
 static const char *GetAbilityName(EAbility Type)
 {
 	switch(Type)

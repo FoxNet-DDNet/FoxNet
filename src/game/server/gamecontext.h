@@ -998,6 +998,8 @@ private:
 	static void ConRepredict(IConsole::IResult *pResult, void *pUserData);
 	static void ConPowerups(IConsole::IResult *pResult, void *pUserData);
 	static void ConCosmetics(IConsole::IResult *pResult, void *pUserData);
+	static void ConSpawnSolo(IConsole::IResult *pResult, void *pUserData);
+	static void ConDistractingEffects(IConsole::IResult *pResult, void *pUserData);
 
 	static void ConSetBet(IConsole::IResult *pResult, void *pUserData);
 	static void ConNextRouletteTile(IConsole::IResult *pResult, void *pUserData);
