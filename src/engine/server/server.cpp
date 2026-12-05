@@ -3773,7 +3773,7 @@ void CServer::UpdateDebugDummies(bool ForceDisconnect)
 			Client.m_DDNetVersion = DDNET_VERSION_NUMBER;
 			Client.m_GotDDNetVersionPacket = true;
 			Client.m_DDNetVersionSettled = true;
-			SetClientName(ClientId, "Dummy");
+			OverrideClientName(ClientId, "Dummy");
 			GameServer()->OnClientEnter(ClientId);
 		}
 		else if(!AddDummy && Client.m_DebugDummy)
