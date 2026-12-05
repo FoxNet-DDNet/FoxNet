@@ -3295,6 +3295,8 @@ if(SERVER)
     foxnet/integration/motion_peer.h
     foxnet/item_registry.cpp
     foxnet/item_registry.h
+    foxnet/mappath.cpp
+    foxnet/mappath.h
     foxnet/persistent_data.cpp
     foxnet/persistent_data.h
     foxnet/player.cpp

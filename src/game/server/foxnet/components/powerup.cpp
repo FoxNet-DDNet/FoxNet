@@ -1,8 +1,5 @@
 #include "powerup.h"
 
-#include "zones/zone.h"
-#include "zones/zonemanager.h"
-
 #include <base/lock.h>
 #include <base/log.h>
 #include <base/net.h>
@@ -13,10 +10,10 @@
 
 #include <game/collision.h>
 #include <game/mapitems.h>
-#include <game/quad_data.h>
 #include <game/server/entities/character.h>
 #include <game/server/entity.h>
 #include <game/server/foxnet/component.h>
+#include <game/server/foxnet/mappath.h>
 #include <game/server/gamecontext.h>
 #include <game/server/gamecontroller.h>
 #include <game/server/gameworld.h>
@@ -25,6 +22,7 @@
 #include <game/teamscore.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <deque>
@@ -40,828 +38,248 @@
 
 namespace
 {
-	void CollectMapSpawnPoints(CMultiMaps *pMultiMap, std::vector<vec2> &OutSeeds)
-	{
-		CCollision *pCollision = &pMultiMap->m_Collision;
-		const int W = pCollision->GetWidth();
-		const int H = pCollision->GetHeight();
-		OutSeeds.clear();
-		OutSeeds.reserve(16);
+	// The route's shape, at the client's own defaults: how many tiles of detour it will take to
+	// avoid one tile of freeze, and to avoid one teleporter.
+	constexpr int FreezePenaltyTiles = 200;
+	constexpr int TeleporterBiasTiles = 20;
 
-		for(int y = 0; y < H; ++y)
-		{
-			for(int x = 0; x < W; ++x)
-			{
-				const int Ent = pCollision->Entity(x, y, LAYER_GAME);
-				if(Ent >= ENTITY_SPAWN && Ent <= ENTITY_SPAWN_BLUE)
-					OutSeeds.emplace_back(x * 32.0f + 16.0f, y * 32.0f + 16.0f);
+	// Dead zone around the finish, in tiles. Measured to every finish tile rather than to the
+	// line's middle, so a long finish line keeps its whole length clear.
+	constexpr float NoSpawnFinishTiles = 12.0f;
 
-				if(pCollision->FrontLayer())
-				{
-					const int FrontEnt = pCollision->Entity(x, y, LAYER_FRONT);
-					if(FrontEnt >= ENTITY_SPAWN && FrontEnt <= ENTITY_SPAWN_BLUE)
-						OutSeeds.emplace_back(x * 32.0f + 16.0f, y * 32.0f + 16.0f);
-				}
-			}
-		}
-	}
+	// How much of the route's opening to throw away, in blocks, or 0 to keep all of it. demon
+	// drops players onto its course through a checkpoint teleporter and puts spawns right where
+	// they land, so its first stretch is arrival room rather than course. Measured along the
+	// route itself, so a teleporter jump does not count towards it.
+	constexpr float RouteSkipBlocks = 120.0f;
 
-	// Returns true if a stopper tile with the given index/flags blocks downward
-	// movement onto it, i.e. it acts as a floor a falling player lands and rests
-	// on. Mirrors the CANTMOVE_DOWN cases of GetMoveRestrictionsRaw in collision.cpp.
-	bool StopperBlocksDown(int Tile, int Flags)
-	{
-		Flags = Flags & (TILEFLAG_XFLIP | TILEFLAG_YFLIP | TILEFLAG_ROTATE);
-		switch(Tile)
-		{
-		case TILE_STOP:
-			return Flags == ROTATION_0 ||
-			       Flags == (static_cast<int>(TILEFLAG_YFLIP) ^ static_cast<int>(ROTATION_180));
-		case TILE_STOPS:
-			return Flags == ROTATION_0 || Flags == ROTATION_180 ||
-			       Flags == (static_cast<int>(TILEFLAG_YFLIP) ^ static_cast<int>(ROTATION_0)) ||
-			       Flags == (static_cast<int>(TILEFLAG_YFLIP) ^ static_cast<int>(ROTATION_180));
-		case TILE_STOPA:
-			return true;
-		default:
-			return false;
-		}
-	}
+	// How far off the route a candidate may sit, in tiles. Short on purpose: far enough for the
+	// pockets and ledges beside the way through, not so far that an open map's sky is off-path.
+	constexpr int BranchSteps = 15;
+
+	// What must not be in the 3x3 block around a powerup: freeze of any kind, a death tile, or
+	// either end of a teleporter. Taking a powerup should never cost the run, and a powerup on
+	// an exit is taken by whoever lands there without ever having seen it.
+	constexpr int SpawnHazards = CMapPath::TILEINFO_SOLID | CMapPath::TILEINFO_FREEZE | CMapPath::TILEINFO_DEATH |
+				     CMapPath::TILEINFO_TELEIN | CMapPath::TILEINFO_TELECHECKIN |
+				     CMapPath::TILEINFO_TELEOUT;
 
 	struct SSpawnBuildData
 	{
-		int m_Width = 0;
-		int m_Height = 0;
-		std::vector<int> m_GameTiles;
-		std::vector<int> m_FrontTiles;
-		std::vector<int> m_GameFlags;
-		std::vector<int> m_FrontFlags;
-		std::vector<int> m_SwitchTiles;
-		std::vector<CTeleTile> m_TeleTiles;
-		std::vector<std::vector<vec2>> m_TeleOuts;
-		std::vector<std::vector<vec2>> m_TeleCheckOuts;
-		std::vector<vec2> m_Seeds;
-
-		std::vector<CQuadData> m_QuadDatas;
-		std::vector<uint8_t> m_QuadUnfreezeTiles;
+		CMapPath::CGrid m_Grid;
+		bool m_Ok = false;
 	};
 
-	SSpawnBuildData SnapshotBuildData(CMultiMaps *pMultiMap, CZoneManager *pZoneManager)
+	// Reads the map, so it has to run on the main thread: the next map load frees the collision
+	// while the worker may still be going.
+	SSpawnBuildData SnapshotBuildData(CMultiMaps *pMultiMap)
 	{
 		SSpawnBuildData Data;
 		if(!pMultiMap)
 			return Data;
 
-		CCollision *pCollision = &pMultiMap->m_Collision;
-		Data.m_Width = pCollision->GetWidth();
-		Data.m_Height = pCollision->GetHeight();
-		if(Data.m_Width <= 0 || Data.m_Height <= 0)
-			return Data;
-
-		const int Size = Data.m_Width * Data.m_Height;
-		Data.m_GameTiles.resize(Size);
-		Data.m_FrontTiles.resize(Size);
-		Data.m_GameFlags.resize(Size);
-		Data.m_FrontFlags.resize(Size);
-		Data.m_SwitchTiles.resize(Size);
-
-		const CTeleTile *pTele = pCollision->TeleLayer();
-		if(pTele)
-			Data.m_TeleTiles.assign(pTele, pTele + Size);
-
-		for(int i = 0; i < Size; ++i)
-		{
-			Data.m_GameTiles[i] = pCollision->GetTileIndex(i);
-			Data.m_FrontTiles[i] = pCollision->GetFrontTileIndex(i);
-			Data.m_GameFlags[i] = pCollision->GetTileFlags(i);
-			Data.m_FrontFlags[i] = pCollision->GetFrontTileFlags(i);
-			Data.m_SwitchTiles[i] = pCollision->GetSwitchType(i);
-		}
-
-		CollectMapSpawnPoints(pMultiMap, Data.m_Seeds);
-		for(int i = 0; i < Size; ++i)
-		{
-			if(Data.m_TeleTiles.empty())
-				break;
-
-			const CTeleTile &Tile = Data.m_TeleTiles[i];
-			if(Tile.m_Number <= 0)
-				continue;
-
-			const int TeleIndex = Tile.m_Number - 1;
-			const vec2 Pos(i % Data.m_Width * 32.0f + 16.0f, i / Data.m_Width * 32.0f + 16.0f);
-			if(Tile.m_Type == TILE_TELEOUT)
-			{
-				if((int)Data.m_TeleOuts.size() <= TeleIndex)
-					Data.m_TeleOuts.resize(TeleIndex + 1);
-				Data.m_TeleOuts[TeleIndex].push_back(Pos);
-			}
-			else if(Tile.m_Type == TILE_TELECHECKOUT)
-			{
-				if((int)Data.m_TeleCheckOuts.size() <= TeleIndex + 1)
-					Data.m_TeleCheckOuts.resize(TeleIndex + 2);
-				Data.m_TeleCheckOuts[Tile.m_Number].push_back(Pos);
-			}
-		}
-
-		if(pZoneManager)
-		{
-			for(const CQuadZone *pZone : pZoneManager->Zones(EZoneType::Unfreeze))
-			{
-				for(const CQuadData &QuadData : pZone->Quads())
-				{
-					Data.m_QuadDatas.push_back(QuadData);
-				}
-			}
-		}
-
-		Data.m_QuadUnfreezeTiles.assign(Size, 0);
-		for(const CQuadData &Quad : Data.m_QuadDatas)
-		{
-			const int MinTileX = std::max(0, (int)std::floor(Quad.m_AabbMin.x / 32.0f));
-			const int MaxTileX = std::min(Data.m_Width - 1, (int)std::floor(Quad.m_AabbMax.x / 32.0f));
-			const int MinTileY = std::max(0, (int)std::floor(Quad.m_AabbMin.y / 32.0f));
-			const int MaxTileY = std::min(Data.m_Height - 1, (int)std::floor(Quad.m_AabbMax.y / 32.0f));
-
-			const vec2 aPoints[4] = {Quad.m_aPoints[0], Quad.m_aPoints[1], Quad.m_aPoints[2], Quad.m_aPoints[3]};
-			for(int TileY = MinTileY; TileY <= MaxTileY; ++TileY)
-			{
-				for(int TileX = MinTileX; TileX <= MaxTileX; ++TileX)
-				{
-					const vec2 TilePos(TileX * 32.0f + 16.0f, TileY * 32.0f + 16.0f);
-					if(!Quad.AabbIntersects(TilePos, vec2(16.0f, 16.0f)))
-						continue;
-
-					if(Quad.m_Animated)
-					{
-						Data.m_QuadUnfreezeTiles[TileY * Data.m_Width + TileX] = 1;
-						continue;
-					}
-
-					if(!InsideQuadrilateral(TilePos, aPoints) && !InsideQuadrilateral(TilePos, aPoints, vec2(16.0f, 16.0f)))
-						continue;
-
-					Data.m_QuadUnfreezeTiles[TileY * Data.m_Width + TileX] = 1;
-				}
-			}
-		}
-
+		Data.m_Ok = CMapPath::BuildGrid(&pMultiMap->m_Collision,
+			FreezePenaltyTiles, TeleporterBiasTiles, &Data.m_Grid);
 		return Data;
 	}
 
 	std::vector<vec2> BuildSpawnCandidates(const SSpawnBuildData &Data, size_t MapIdx)
 	{
-		if(Data.m_Width <= 0 || Data.m_Height <= 0)
+		if(!Data.m_Ok)
 			return {};
 
-		std::vector<vec2> vSpawnCandidates;
-		if(Data.m_Seeds.empty())
-			return {};
-
-		const int W = Data.m_Width;
-		const int H = Data.m_Height;
-
-		const auto ToIndex = [&](int X, int Y) { return Y * W + X; };
-		const auto InBounds = [&](int X, int Y) { return X >= 0 && X < W && Y >= 0 && Y < H; };
-		const auto VisitedIndex = [&](int Idx, bool CrossedStart) { return (size_t)Idx * 2 + (CrossedStart ? 1u : 0u); };
-
-		bool HasAnyStartTiles = false;
-		for(int Y = 0; Y < H && !HasAnyStartTiles; ++Y)
+		CMapPath::CRoute Route;
+		const char *pFailureReason = "";
+		const std::atomic<bool> Abort{false};
+		if(!CMapPath::Search(Data.m_Grid, Abort, &Route, &pFailureReason) || Route.m_vPath.empty())
 		{
-			for(int X = 0; X < W && !HasAnyStartTiles; ++X)
+			log_info("spawn-candidates", "no route from start to finish for map %" PRIzu "%s%s",
+				MapIdx, pFailureReason[0] ? ": " : "", pFailureReason);
+			return {};
+		}
+
+		const CMapPath::CGrid &Grid = Data.m_Grid;
+		const int Width = Grid.m_Width;
+		const int Height = Grid.m_Height;
+		const int Cells = Grid.Cells();
+
+		// Off the route and back again: a flood out from every cell the route uses, a few tiles
+		// at most, so a powerup can sit in a pocket beside the way through and not only on it.
+		//
+		// Four directions and not eight: a diagonal step slips between two solid tiles that a
+		// player cannot pass, and the far side of such a crack is not off-path, it is off-map.
+		static constexpr int s_aaStep[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+		constexpr unsigned char Unvisited = 0xFF;
+		// Route cells before the cut: walls to the flood rather than seeds, so it cannot run
+		// back down the corridor it came from and reach the opening stretch the long way round.
+		constexpr unsigned char Skipped = 0xFE;
+		std::vector<unsigned char> vDepth(Cells, Unvisited);
+
+		const auto RouteCell = [&](const vec2 &Pos) {
+			const int x = (int)(Pos.x / 32.0f);
+			const int y = (int)(Pos.y / 32.0f);
+			return x >= 0 && x < Width && y >= 0 && y < Height ? y * Width + x : -1;
+		};
+		// m_vArc is the distance travelled to each node and only ever grows, so the cut is a
+		// prefix of the route.
+		const float SkipUntil = RouteSkipBlocks * 32.0f;
+		const bool Arcs = Route.m_vArc.size() == Route.m_vPath.size();
+		size_t SkippedNodes = 0;
+		if(Arcs && SkipUntil > 0.0f)
+		{
+			for(size_t Node = 0; Node < Route.m_vPath.size() && Route.m_vArc[Node] < SkipUntil; Node++)
 			{
-				const int Idx = ToIndex(X, Y);
-				if(Data.m_GameTiles[Idx] == TILE_START || Data.m_FrontTiles[Idx] == TILE_START)
-					HasAnyStartTiles = true;
+				const int Cell = RouteCell(Route.m_vPath[Node]);
+				if(Cell >= 0)
+					vDepth[Cell] = Skipped;
+				SkippedNodes++;
 			}
 		}
 
-		const auto IsAirAt = [&](int Tx, int Ty) -> bool {
-			if(!InBounds(Tx, Ty))
-				return false;
-
-			const int Idx = ToIndex(Tx, Ty);
-			return Data.m_GameTiles[Idx] == TILE_AIR && Data.m_FrontTiles[Idx] == TILE_AIR;
-		};
-
-		const auto SurroundedByAir = [&](int Cx, int Cy, int RadiusTiles = 1) -> bool {
-			for(int OutY = -RadiusTiles; OutY <= RadiusTiles; ++OutY)
-			{
-				for(int OutX = -RadiusTiles; OutX <= RadiusTiles; ++OutX)
-				{
-					if(!IsAirAt(Cx + OutX, Cy + OutY))
-						return false;
-				}
-			}
-			return true;
-		};
-
-		const auto IsTeleTileAt = [&](int Tx, int Ty) -> bool {
-			if(Data.m_TeleTiles.empty() || !InBounds(Tx, Ty))
-				return false;
-
-			const int Idx = ToIndex(Tx, Ty);
-			return Data.m_TeleTiles[Idx].m_Type != 0;
-		};
-
-		const auto IsFreezeLikeAtIndex = [&](int Idx) -> bool {
-			const int Game = Data.m_GameTiles[Idx];
-			const int Front = Data.m_FrontTiles[Idx];
-			const int Sw = Data.m_SwitchTiles[Idx];
-			return Game == TILE_FREEZE || Game == TILE_DFREEZE || Game == TILE_LFREEZE ||
-			       Front == TILE_FREEZE || Front == TILE_DFREEZE || Front == TILE_LFREEZE ||
-			       Sw == TILE_FREEZE || Sw == TILE_DFREEZE || Sw == TILE_LFREEZE;
-		};
-
-		// Deep freeze (TILE_DFREEZE) keeps the player frozen even after they leave
-		// the tile; it only clears at a DUNFREEZE tile. Normal/live freeze instead
-		// auto-thaws after a delay (see CCharacter::HandleTiles), so a player can
-		// cross it by momentum and land anywhere without needing an unfreeze tile.
-		const auto IsDeepFreezeAtIndex = [&](int Idx) -> bool {
-			return Data.m_GameTiles[Idx] == TILE_DFREEZE ||
-			       Data.m_FrontTiles[Idx] == TILE_DFREEZE ||
-			       Data.m_SwitchTiles[Idx] == TILE_DFREEZE;
-		};
-
-		const auto IsUnfreezeLikeAtIndex = [&](int Idx) -> bool {
-			const int Game = Data.m_GameTiles[Idx];
-			const int Front = Data.m_FrontTiles[Idx];
-			const int Sw = Data.m_SwitchTiles[Idx];
-
-			const bool QuadUnfreeze = Idx >= 0 && Idx < (int)Data.m_QuadUnfreezeTiles.size() && Data.m_QuadUnfreezeTiles[Idx] != 0;
-
-			return Game == TILE_UNFREEZE || Game == TILE_DUNFREEZE || Game == TILE_LUNFREEZE ||
-			       Front == TILE_UNFREEZE || Front == TILE_DUNFREEZE || Front == TILE_LUNFREEZE ||
-			       Sw == TILE_UNFREEZE || Sw == TILE_DUNFREEZE || Sw == TILE_LUNFREEZE ||
-			       QuadUnfreeze;
-		};
-
-		const auto IsBlockedForSpawnNav = [&](int Tx, int Ty) -> bool {
-			if(!InBounds(Tx, Ty))
-				return true;
-
-			const int Idx = ToIndex(Tx, Ty);
-			const int Game = Data.m_GameTiles[Idx];
-			const int Front = Data.m_FrontTiles[Idx];
-			const bool Solid = Game == TILE_SOLID || Game == TILE_NOHOOK;
-			const bool Finish = Game == TILE_FINISH || Front == TILE_FINISH;
-			const bool Kill = Game == TILE_DEATH || Front == TILE_DEATH;
-			const bool StopA = Game == TILE_STOPA || Front == TILE_STOPA;
-			return Solid || Finish || Kill || StopA;
-		};
-
-		const auto IsStartAtIndex = [&](int Idx) -> bool {
-			if(Idx < 0)
-				return false;
-
-			return Data.m_GameTiles[Idx] == TILE_START || Data.m_FrontTiles[Idx] == TILE_START;
-		};
-
-		const auto IsTeleInRegular = [](unsigned char Type) {
-			return Type == TILE_TELEIN || Type == TILE_TELEINEVIL;
-		};
-		const auto IsTeleInCheckpoint = [](unsigned char Type) {
-			return Type == TILE_TELECHECKIN || Type == TILE_TELECHECKINEVIL;
-		};
-		const auto TeleCheckpointAtIndex = [&](int Idx) -> int {
-			if(Data.m_TeleTiles.empty() || Idx < 0)
-				return 0;
-
-			if(Data.m_TeleTiles[Idx].m_Type == TILE_TELECHECK)
-				return (int)Data.m_TeleTiles[Idx].m_Number;
-			return 0;
-		};
-
-		constexpr int UnfreezeRadiusX = 13;
-		constexpr int UnfreezeRadiusUp = 7;
-		constexpr int UnfreezeRadiusDown = 50;
-
-		const auto FindNearbyUnfreezeIndex = [&](int Tx, int Ty, bool CrossedStart, const std::vector<uint8_t> &Visited, int &OutIdx) -> bool {
-			if(!InBounds(Tx, Ty))
-				return false;
-
-			const int MinX = std::max(0, Tx - UnfreezeRadiusX);
-			const int MaxX = std::min(W - 1, Tx + UnfreezeRadiusX);
-			const int MinY = std::max(0, Ty - UnfreezeRadiusUp);
-			const int MaxY = std::min(H - 1, Ty + UnfreezeRadiusDown);
-
-			bool Found = false;
-			int BestIdx = -1;
-
-			for(int Y = MinY; Y <= MaxY; ++Y)
-			{
-				for(int X = MinX; X <= MaxX; ++X)
-				{
-					const int Idx = ToIndex(X, Y);
-					if(!IsUnfreezeLikeAtIndex(Idx))
-						continue;
-
-					if(IsBlockedForSpawnNav(X, Y))
-						continue;
-
-					const bool CandidateCrossedStart = CrossedStart || IsStartAtIndex(Idx);
-					const bool CandidateUnvisited = !Visited[VisitedIndex(Idx, CandidateCrossedStart)];
-					const bool CandidateBelow = Y >= Ty;
-					const int Dy = std::abs(Y - Ty);
-					const int Dx = std::abs(X - Tx);
-
-					if(!Found)
-					{
-						Found = true;
-						BestIdx = Idx;
-						continue;
-					}
-
-					const int BestX = BestIdx % W;
-					const int BestY = BestIdx / W;
-
-					const bool BestCrossedStart = CrossedStart || IsStartAtIndex(BestIdx);
-					const bool BestUnvisited = !Visited[VisitedIndex(BestIdx, BestCrossedStart)];
-					const bool BestBelow = BestY >= Ty;
-					const int BestDy = std::abs(BestY - Ty);
-					const int BestDx = std::abs(BestX - Tx);
-
-					if(CandidateUnvisited != BestUnvisited)
-					{
-						if(CandidateUnvisited && !BestUnvisited)
-							BestIdx = Idx;
-						continue;
-					}
-					if(CandidateBelow != BestBelow)
-					{
-						if(CandidateBelow && !BestBelow)
-							BestIdx = Idx;
-						continue;
-					}
-					if(Dy != BestDy)
-					{
-						if(Dy < BestDy)
-							BestIdx = Idx;
-						continue;
-					}
-					if(Dx < BestDx)
-						BestIdx = Idx;
-				}
-			}
-
-			if(!Found)
-				return false;
-
-			OutIdx = BestIdx;
-			return true;
-		};
-
-		auto EnqueueTeleDestinationsByTeleNum = [&](int TeleNumMinusOne, std::vector<uint8_t> &Visited, std::deque<std::tuple<int, int, int, bool>> &Q, int Cp, bool CrossedStart) {
-			if(TeleNumMinusOne < 0 || TeleNumMinusOne >= (int)Data.m_TeleOuts.size())
-				return;
-
-			const auto &vOuts = Data.m_TeleOuts[TeleNumMinusOne];
-			if(vOuts.empty())
-				return;
-
-			for(const vec2 &OutPos : vOuts)
-			{
-				const int OutX = std::clamp((int)std::floor(OutPos.x / 32.0f), 0, W - 1);
-				const int OutY = std::clamp((int)std::floor(OutPos.y / 32.0f), 0, H - 1);
-				const int OutIdx = ToIndex(OutX, OutY);
-				if(!IsBlockedForSpawnNav(OutX, OutY))
-				{
-					const bool NextCrossedStart = CrossedStart || IsStartAtIndex(OutIdx);
-					const size_t OutVisitedIdx = VisitedIndex(OutIdx, NextCrossedStart);
-					if(Visited[OutVisitedIdx])
-						continue;
-					Visited[OutVisitedIdx] = 1;
-					Q.emplace_back(OutX, OutY, Cp, NextCrossedStart);
-				}
-			}
-		};
-
-		auto EnqueueTeleCheckpointDestinationsByCp = [&](int CpNumber, std::vector<uint8_t> &Visited, std::deque<std::tuple<int, int, int, bool>> &Q, bool CrossedStart) {
-			if(CpNumber <= 0 || CpNumber >= (int)Data.m_TeleCheckOuts.size())
-				return;
-
-			const auto &vOuts = Data.m_TeleCheckOuts[CpNumber];
-			if(vOuts.empty())
-				return;
-
-			for(const vec2 &OutPos : vOuts)
-			{
-				const int OutX = std::clamp((int)std::floor(OutPos.x / 32.0f), 0, W - 1);
-				const int OutY = std::clamp((int)std::floor(OutPos.y / 32.0f), 0, H - 1);
-				const int OutIdx = ToIndex(OutX, OutY);
-				if(!IsBlockedForSpawnNav(OutX, OutY))
-				{
-					const bool NextCrossedStart = CrossedStart || IsStartAtIndex(OutIdx);
-					const size_t OutVisitedIdx = VisitedIndex(OutIdx, NextCrossedStart);
-					if(Visited[OutVisitedIdx])
-						continue;
-					Visited[OutVisitedIdx] = 1;
-					Q.emplace_back(OutX, OutY, CpNumber, NextCrossedStart);
-				}
-			}
-		};
-
-		std::deque<std::tuple<int, int, int, bool>> Q;
-		std::vector<uint8_t> Visited((size_t)W * H * 2, 0);
-		std::vector<uint8_t> CandidateAdded((size_t)W * H, 0);
-
-		for(const vec2 &Seed : Data.m_Seeds)
+		std::vector<int> vReached;
+		vReached.reserve(Route.m_vPath.size() * 8);
+		for(size_t Node = SkippedNodes; Node < Route.m_vPath.size(); Node++)
 		{
-			const int SeedX = std::clamp((int)std::floor(Seed.x / 32.0f), 0, W - 1);
-			const int SeedY = std::clamp((int)std::floor(Seed.y / 32.0f), 0, H - 1);
-			const int SeedIdx = ToIndex(SeedX, SeedY);
-			const bool InitialCrossedStart = HasAnyStartTiles ? IsStartAtIndex(SeedIdx) : true;
-			const size_t SeedVisitedIdx = VisitedIndex(SeedIdx, InitialCrossedStart);
-			if(!Visited[SeedVisitedIdx])
+			const int Cell = RouteCell(Route.m_vPath[Node]);
+			// A cell the route uses on both sides of the cut is still a seed: it is genuinely
+			// part of the stretch being kept.
+			if(Cell >= 0 && (vDepth[Cell] == Unvisited || vDepth[Cell] == Skipped))
 			{
-				Visited[SeedVisitedIdx] = 1;
-				Q.emplace_back(SeedX, SeedY, 0, InitialCrossedStart);
+				vDepth[Cell] = 0;
+				vReached.push_back(Cell);
+			}
+		}
+		const size_t RouteCells = vReached.size();
+		if(vReached.empty())
+		{
+			log_info("spawn-candidates", "map %" PRIzu ": the whole route is inside the first %.0f blocks, nothing left to spawn on",
+				MapIdx, RouteSkipBlocks);
+			return {};
+		}
+		for(size_t Head = 0; Head < vReached.size(); Head++)
+		{
+			const int Cell = vReached[Head];
+			const int Depth = vDepth[Cell];
+			if(Depth >= BranchSteps)
+				continue;
+			const int x = Cell % Width;
+			const int y = Cell / Width;
+			for(const auto &Step : s_aaStep)
+			{
+				const int Nx = x + Step[0];
+				const int Ny = y + Step[1];
+				if(Nx < 0 || Nx >= Width || Ny < 0 || Ny >= Height)
+					continue;
+				const int Next = Ny * Width + Nx;
+				if(vDepth[Next] != Unvisited)
+					continue;
+				// Walls and death stop it, and so does a teleporter entrance: stepping on
+				// one takes the player elsewhere, so what lies past it is not a few tiles
+				// off the route at all.
+				if(!Grid.Passable(Next) ||
+					Grid.Has(Next, CMapPath::TILEINFO_TELEIN | CMapPath::TILEINFO_TELECHECKIN))
+					continue;
+				vDepth[Next] = (unsigned char)(Depth + 1);
+				vReached.push_back(Next);
 			}
 		}
 
-		constexpr int SolidRadius = 6;
-		const int DirX[4] = {1, -1, 0, 0};
-		const int DirY[4] = {0, 0, 1, -1};
-
-		const auto IsDeathAtIndex = [&](int Idx) -> bool {
-			return Data.m_GameTiles[Idx] == TILE_DEATH || Data.m_FrontTiles[Idx] == TILE_DEATH;
-		};
-
-		// A tile a falling player lands and rests on: solid ground, or a stopper
-		// oriented to block downward movement onto it.
-		const auto BlocksFallAtIndex = [&](int Idx) -> bool {
-			const int Game = Data.m_GameTiles[Idx];
-			if(Game == TILE_SOLID || Game == TILE_NOHOOK)
-				return true;
-			if(StopperBlocksDown(Game, Data.m_GameFlags[Idx]))
-				return true;
-			if(StopperBlocksDown(Data.m_FrontTiles[Idx], Data.m_FrontFlags[Idx]))
-				return true;
+		const auto Hazardous = [&](int Cell) {
+			const int x = Cell % Width;
+			const int y = Cell / Width;
+			for(int Dy = -1; Dy <= 1; Dy++)
+			{
+				for(int Dx = -1; Dx <= 1; Dx++)
+				{
+					const int Nx = x + Dx;
+					const int Ny = y + Dy;
+					if(Nx < 0 || Nx >= Width || Ny < 0 || Ny >= Height)
+						continue;
+					if(Grid.Has(Ny * Width + Nx, SpawnHazards))
+						return true;
+				}
+			}
 			return false;
 		};
 
-		// After a momentum crossing of normal freeze, the player only actually
-		// arrives (and thaws) if they can come to rest off the freeze at the landing.
-		// Model it as a downward fall from the exit tile: reaching an unfreeze tile or
-		// landing on solid ground / a down-stopper means they settle and thaw; falling
-		// straight back into freeze (or off the map / into death) means they never do,
-		// so the far side isn't reachable alone. This is what drops areas that are
-		// fully ringed by freeze (a hollow pocket, reachable only with a second player)
-		// while keeping real floored areas behind a freeze wall.
-		constexpr int FallScanTiles = 40;
-		const auto CanSettleAfterCross = [&](int Ex, int Ey) -> bool {
-			const int ExitIdx = ToIndex(Ex, Ey);
-			if(IsUnfreezeLikeAtIndex(ExitIdx))
-				return true;
-			for(int Dy = 1; Dy <= FallScanTiles; ++Dy)
+		// Nothing guards the start here: RouteSkipBlocks already drops the opening stretch of
+		// the route, which is where a run begins, and does it along the route rather than as a
+		// radius that also carves holes around every spawn further down the map.
+		std::vector<vec2> vFinishes;
+		vFinishes.reserve(Grid.m_vFinishes.size());
+		for(int Cell : Grid.m_vFinishes)
+			vFinishes.push_back(Grid.Center(Cell));
+
+		const auto Within = [](const std::vector<vec2> &vPositions, const vec2 &Pos, float Tiles) {
+			const float Limit2 = (Tiles * 32.0f) * (Tiles * 32.0f);
+			for(const vec2 &Other : vPositions)
 			{
-				const int Ty = Ey + Dy;
-				if(!InBounds(Ex, Ty))
-					return false; // fell out of the map
-				const int Idx = ToIndex(Ex, Ty);
-				if(IsDeathAtIndex(Idx))
-					return false;
-				if(IsUnfreezeLikeAtIndex(Idx))
+				const float Dx = Pos.x - Other.x;
+				const float Dy = Pos.y - Other.y;
+				if(Dx * Dx + Dy * Dy < Limit2)
 					return true;
-				if(IsFreezeLikeAtIndex(Idx))
-					return false; // falls straight back into freeze -> never thaws
-				if(BlocksFallAtIndex(Idx))
-					return true; // lands on solid ground / a stopper and thaws
-				// open air: keep falling
 			}
-			return true; // long open drop -> a genuine open region, not a freeze pocket
+			return false;
 		};
 
-		// How far (in tiles) a player can realistically carry momentum through a
-		// contiguous normal-freeze region before landing. Bounds the over-
-		// approximation of the momentum crossing below.
-		constexpr int MaxFreezeCrossTiles = 40;
-
-		// Flood through a connected region of normal (non-deep) freeze starting at
-		// (EntryX, EntryY), bounded by MaxFreezeCrossTiles, and collect the tile
-		// indices where the region exits into open space. Since normal freeze auto-
-		// thaws, each such exit is somewhere the player can end up after crossing.
-		// Deep-freeze tiles are treated as walls here: they don't thaw on their own,
-		// so crossing them by momentum doesn't make the far side reachable.
-		std::vector<uint32_t> FreezeStamp((size_t)W * H, 0);
-		uint32_t FreezeGen = 0;
-		std::deque<std::pair<int, int>> FreezeQ;
-		const auto CollectMomentumFreezeExits = [&](int EntryX, int EntryY, std::vector<int> &OutExits) {
-			OutExits.clear();
-			++FreezeGen;
-			FreezeQ.clear();
-
-			const int EntryIdx = ToIndex(EntryX, EntryY);
-			FreezeStamp[EntryIdx] = FreezeGen;
-			FreezeQ.emplace_back(EntryIdx, 0);
-
-			while(!FreezeQ.empty())
-			{
-				const auto [Idx, Dist] = FreezeQ.front();
-				FreezeQ.pop_front();
-
-				const int Cx = Idx % W;
-				const int Cy = Idx / W;
-				for(int k = 0; k < 4; ++k)
-				{
-					const int Nx = Cx + DirX[k];
-					const int Ny = Cy + DirY[k];
-					if(!InBounds(Nx, Ny))
-						continue;
-
-					const int NIdx = ToIndex(Nx, Ny);
-					if(FreezeStamp[NIdx] == FreezeGen)
-						continue;
-					FreezeStamp[NIdx] = FreezeGen;
-
-					if(IsBlockedForSpawnNav(Nx, Ny))
-						continue;
-
-					if(IsFreezeLikeAtIndex(NIdx))
-					{
-						if(IsDeepFreezeAtIndex(NIdx))
-							continue; // can't carry momentum through deep freeze
-						if(Dist + 1 < MaxFreezeCrossTiles)
-							FreezeQ.emplace_back(NIdx, Dist + 1);
-						continue;
-					}
-
-					// Non-freeze, non-blocked tile: a potential landing. Only count it
-					// if the player can actually settle and thaw here, rather than fall
-					// straight back into the freeze region (see CanSettleAfterCross).
-					if(CanSettleAfterCross(Nx, Ny))
-						OutExits.push_back(NIdx);
-				}
-			}
+		// Whether a tile has any way to the finish left, which is a whole-map field the search
+		// already worked out. The route is traced backwards from the finish, so it happily walks
+		// out through a teleporter exit whose entrance is somewhere the run never returns to --
+		// demon's TELEINEVIL 1 sits in the start chamber and scatters its exits over the course.
+		// Reached-from-the-finish is not the same as can-reach-the-finish, and this is the one
+		// that matters: a spot a player cannot run on from is not part of the course.
+		const std::vector<int> &vTravelLeft = Route.m_vTravelLeft;
+		const auto CanFinish = [&](int Cell) {
+			return vTravelLeft.empty() || ((size_t)Cell < vTravelLeft.size() && vTravelLeft[Cell] >= 0);
 		};
-		std::vector<int> FreezeExits;
 
-		while(!Q.empty())
+		int HazardCut = 0;
+		int StrandedCut = 0;
+		int UnsupportedCut = 0;
+		int FinishCut = 0;
+		std::vector<vec2> vCandidates;
+		vCandidates.reserve(vReached.size());
+		for(int Cell : vReached)
 		{
-			auto [X, Y, Cp, CrossedStart] = Q.front();
-			Q.pop_front();
-
-			const int CurIdx = ToIndex(X, Y);
-			const CTeleTile *pTele = Data.m_TeleTiles.empty() ? nullptr : Data.m_TeleTiles.data();
-			if(pTele)
+			if(Hazardous(Cell))
 			{
-				const int CpHere = TeleCheckpointAtIndex(CurIdx);
-				if(CpHere > 0)
-					Cp = CpHere;
+				HazardCut++;
+				continue;
 			}
-			if(IsStartAtIndex(CurIdx))
-				CrossedStart = true;
-
-			const bool AllowCandidateNow = CrossedStart || !HasAnyStartTiles;
-
-			if(AllowCandidateNow && SurroundedByAir(X, Y, 1) && !IsTeleTileAt(X, Y))
+			if(!CanFinish(Cell))
 			{
-				const vec2 Pos(X * 32.0f + 16.0f, Y * 32.0f + 16.0f);
-				const int Cx = std::clamp((int)std::floor(Pos.x / 32.0f), 0, W - 1);
-				const int Cy = std::clamp((int)std::floor(Pos.y / 32.0f), 0, H - 1);
-				const int RadiusSquared = SolidRadius * SolidRadius;
-				bool HasSolid = false;
-				for(int Dy = -SolidRadius; Dy <= SolidRadius && !HasSolid; ++Dy)
-				{
-					for(int Dx = -SolidRadius; Dx <= SolidRadius; ++Dx)
-					{
-						if((Dx * Dx + Dy * Dy) > RadiusSquared)
-							continue;
-
-						const int Tx = Cx + Dx;
-						const int Ty = Cy + Dy;
-						if(!InBounds(Tx, Ty))
-							continue;
-
-						const int ProbeIdx = ToIndex(Tx, Ty);
-						const int ProbeGame = Data.m_GameTiles[ProbeIdx];
-						if(ProbeGame == TILE_SOLID || ProbeGame == TILE_NOHOOK)
-						{
-							HasSolid = true;
-							break;
-						}
-					}
-				}
-
-				if(HasSolid && !CandidateAdded[CurIdx])
-				{
-					CandidateAdded[CurIdx] = 1;
-					vSpawnCandidates.push_back(Pos);
-				}
+				StrandedCut++;
+				continue;
 			}
-
-			for(int k = 0; k < 4; ++k)
+			// Somewhere a player can actually get to and hold: ground to jump from below, or
+			// something to hook above or beside. Without this an open map's off-path flood is
+			// mostly sky, which is the whole failure the route was brought in to fix.
+			if((size_t)Cell < Grid.m_vRiseSupport.size() && !Grid.m_vRiseSupport[Cell])
 			{
-				const int NextX = X + DirX[k];
-				const int NextY = Y + DirY[k];
-				if(!InBounds(NextX, NextY))
-					continue;
-
-				const int NextIdx = ToIndex(NextX, NextY);
-
-				int NextCp = Cp;
-				bool NextCrossedStart = CrossedStart;
-				if(pTele)
-				{
-					const int CpNext = TeleCheckpointAtIndex(NextIdx);
-					if(CpNext > 0)
-						NextCp = CpNext;
-
-					const unsigned char NextType = pTele[NextIdx].m_Type;
-					const unsigned char NextNum = pTele[NextIdx].m_Number;
-					if(NextNum > 0 && (IsTeleInRegular(NextType) || IsTeleInCheckpoint(NextType)))
-					{
-						const size_t NextVisitedIdx = VisitedIndex(NextIdx, NextCrossedStart);
-						if(Visited[NextVisitedIdx])
-							continue;
-						Visited[NextVisitedIdx] = 1;
-						if(IsTeleInCheckpoint(NextType))
-						{
-							if(NextCp > 0)
-								EnqueueTeleCheckpointDestinationsByCp(NextCp, Visited, Q, NextCrossedStart);
-						}
-						else
-						{
-							EnqueueTeleDestinationsByTeleNum(NextNum - 1, Visited, Q, NextCp, NextCrossedStart);
-						}
-						continue;
-					}
-				}
-
-				if(IsBlockedForSpawnNav(NextX, NextY))
-					continue;
-
-				NextCrossedStart = NextCrossedStart || IsStartAtIndex(NextIdx);
-				const size_t NextVisitedIdx = VisitedIndex(NextIdx, NextCrossedStart);
-				if(Visited[NextVisitedIdx])
-					continue;
-
-				if(IsFreezeLikeAtIndex(NextIdx))
-				{
-					if(IsDeepFreezeAtIndex(NextIdx))
-					{
-						// Deep freeze persists until a DUNFREEZE tile, so the far
-						// side is only reachable if an unfreeze tile is close by.
-						int UnfreezeIdx = -1;
-						if(!FindNearbyUnfreezeIndex(NextX, NextY, NextCrossedStart, Visited, UnfreezeIdx))
-							continue;
-
-						const int UnfreezeX = UnfreezeIdx % W;
-						const int UnfreezeY = UnfreezeIdx / W;
-						const bool UnfreezeCrossedStart = NextCrossedStart || IsStartAtIndex(UnfreezeIdx);
-						const size_t UnfreezeVisitedIdx = VisitedIndex(UnfreezeIdx, UnfreezeCrossedStart);
-						if(!Visited[UnfreezeVisitedIdx])
-						{
-							Visited[UnfreezeVisitedIdx] = 1;
-							Q.emplace_back(UnfreezeX, UnfreezeY, NextCp, UnfreezeCrossedStart);
-						}
-						continue;
-					}
-
-					// Normal/live freeze auto-thaws: a player can cross the whole
-					// region by momentum and land on any platform on the far side,
-					// with no unfreeze tile required.
-					CollectMomentumFreezeExits(NextX, NextY, FreezeExits);
-					for(const int ExitIdx : FreezeExits)
-					{
-						const int ExitX = ExitIdx % W;
-						const int ExitY = ExitIdx / W;
-						const bool ExitCrossedStart = NextCrossedStart || IsStartAtIndex(ExitIdx);
-						const size_t ExitVisitedIdx = VisitedIndex(ExitIdx, ExitCrossedStart);
-						if(!Visited[ExitVisitedIdx])
-						{
-							Visited[ExitVisitedIdx] = 1;
-							Q.emplace_back(ExitX, ExitY, NextCp, ExitCrossedStart);
-						}
-					}
-					continue;
-				}
-
-				Visited[NextVisitedIdx] = 1;
-				Q.emplace_back(NextX, NextY, NextCp, NextCrossedStart);
+				UnsupportedCut++;
+				continue;
 			}
-
-			if(pTele)
+			const vec2 Pos = Grid.Center(Cell);
+			if(Within(vFinishes, Pos, NoSpawnFinishTiles))
 			{
-				const unsigned char TeleType = pTele[CurIdx].m_Type;
-				const unsigned char TeleNum = pTele[CurIdx].m_Number;
-				if(TeleNum > 0 && (IsTeleInRegular(TeleType) || IsTeleInCheckpoint(TeleType)))
-				{
-					if(IsTeleInCheckpoint(TeleType))
-					{
-						if(Cp > 0)
-							EnqueueTeleCheckpointDestinationsByCp(Cp, Visited, Q, CrossedStart);
-					}
-					else
-					{
-						EnqueueTeleDestinationsByTeleNum(TeleNum - 1, Visited, Q, Cp, CrossedStart);
-					}
-				}
+				FinishCut++;
+				continue;
 			}
+			vCandidates.push_back(Pos);
 		}
 
-		constexpr int SpawnExclusionRadiusTiles = 42;
-		constexpr float ExclusionRadiusPx = SpawnExclusionRadiusTiles * 32.0f;
-		if(!Data.m_Seeds.empty() && !vSpawnCandidates.empty())
-		{
-			std::erase_if(vSpawnCandidates, [&](const vec2 &Pos) {
-				return std::ranges::any_of(Data.m_Seeds, [&](const vec2 &Seed) {
-					return distance(Pos, Seed) <= ExclusionRadiusPx;
-				});
-			});
-		}
-
-		// Keep powerups strictly between the start and finish lines. The main flood
-		// carries CrossedStart monotonically, so after crossing the start line it can
-		// wander back into the spawn room and wrongly flag it as play area. Carve out
-		// the pre-start region geometrically and drop candidates in it, then add a
-		// buffer just inside the start/finish lines so powerups sit clearly within the
-		// play area (and near-finish over-the-top leaks get trimmed too).
-		if(!vSpawnCandidates.empty())
-		{
-			const auto IsFinishAt = [&](int X, int Y) -> bool {
-				if(!InBounds(X, Y))
-					return false;
-				const int Idx = ToIndex(X, Y);
-				return Data.m_GameTiles[Idx] == TILE_FINISH || Data.m_FrontTiles[Idx] == TILE_FINISH;
-			};
-			// Barrier for the pre-start flood: nav-blocks plus the start line itself.
-			const auto IsPreStartBarrier = [&](int X, int Y) -> bool {
-				if(!InBounds(X, Y))
-					return true;
-				return IsBlockedForSpawnNav(X, Y) || IsStartAtIndex(ToIndex(X, Y));
-			};
-
-			std::vector<uint8_t> PreStart((size_t)W * H, 0);
-			bool PreStartTouchesFinish = false;
-			if(HasAnyStartTiles)
-			{
-				std::deque<int> PreStartQ;
-				for(const vec2 &Seed : Data.m_Seeds)
-				{
-					const int Sx = std::clamp((int)std::floor(Seed.x / 32.0f), 0, W - 1);
-					const int Sy = std::clamp((int)std::floor(Seed.y / 32.0f), 0, H - 1);
-					const int Idx = ToIndex(Sx, Sy);
-					if(IsPreStartBarrier(Sx, Sy) || PreStart[Idx])
-						continue;
-					PreStart[Idx] = 1;
-					PreStartQ.push_back(Idx);
-				}
-				while(!PreStartQ.empty())
-				{
-					const int Idx = PreStartQ.front();
-					PreStartQ.pop_front();
-					const int Cx = Idx % W;
-					const int Cy = Idx / W;
-					for(int k = 0; k < 4; ++k)
-					{
-						const int Nx = Cx + DirX[k];
-						const int Ny = Cy + DirY[k];
-						if(!InBounds(Nx, Ny))
-							continue;
-						if(IsFinishAt(Nx, Ny))
-						{
-							PreStartTouchesFinish = true;
-							continue;
-						}
-						const int NIdx = ToIndex(Nx, Ny);
-						if(PreStart[NIdx] || IsPreStartBarrier(Nx, Ny))
-							continue;
-						PreStart[NIdx] = 1;
-						PreStartQ.push_back(NIdx);
-					}
-				}
-			}
-			// If the pre-start flood reaches the finish line, the spawns sit inside the
-			// play area rather than a separate spawn room, so dropping that region would
-			// wipe out real candidates. Only trust it as a spawn room otherwise.
-			const bool UsePreStart = HasAnyStartTiles && !PreStartTouchesFinish;
-
-			constexpr int BoundaryBufferTiles = 5;
-			constexpr float BoundaryBufferPx = BoundaryBufferTiles * 32.0f;
-			std::vector<vec2> BoundaryTiles;
-			for(int Y = 0; Y < H; ++Y)
-			{
-				for(int X = 0; X < W; ++X)
-				{
-					if(IsStartAtIndex(ToIndex(X, Y)) || IsFinishAt(X, Y))
-						BoundaryTiles.emplace_back(X * 32.0f + 16.0f, Y * 32.0f + 16.0f);
-				}
-			}
-
-			std::erase_if(vSpawnCandidates, [&](const vec2 &Pos) {
-				const int Px = std::clamp((int)std::floor(Pos.x / 32.0f), 0, W - 1);
-				const int Py = std::clamp((int)std::floor(Pos.y / 32.0f), 0, H - 1);
-				if(UsePreStart && PreStart[ToIndex(Px, Py)])
-					return true;
-				return std::ranges::any_of(BoundaryTiles, [&](const vec2 &Boundary) {
-					return distance(Pos, Boundary) <= BoundaryBufferPx;
-				});
-			});
-		}
-
-		log_info("spawn-candidates", "found %d spawn point%s for map %" PRIzu, (int)vSpawnCandidates.size(), vSpawnCandidates.size() == 1 ? "" : "s", MapIdx);
-		return vSpawnCandidates;
+		log_info("spawn-candidates", "map %" PRIzu ": route of %" PRIzu " node%s over %d tiles%s, %" PRIzu " cell%s on it after skipping the first %.0f block%s (%" PRIzu " node%s)",
+			MapIdx, Route.m_vPath.size(), Route.m_vPath.size() == 1 ? "" : "s",
+			(int)(Route.m_Length / 32.0f),
+			Route.m_CoarseFallback ? " (coarse fallback, freeze ignored)" : "",
+			RouteCells, RouteCells == 1 ? "" : "s",
+			RouteSkipBlocks, RouteSkipBlocks == 1.0f ? "" : "s",
+			SkippedNodes, SkippedNodes == 1 ? "" : "s");
+		log_info("spawn-candidates", "map %" PRIzu ": %" PRIzu " cells within %d of it, %" PRIzu " candidate%s (cut %d hazardous, %d with no way to the finish, %d unsupported, %d near the finish)",
+			MapIdx, vReached.size(), BranchSteps,
+			vCandidates.size(), vCandidates.size() == 1 ? "" : "s",
+			HazardCut, StrandedCut, UnsupportedCut, FinishCut);
+		return vCandidates;
 	}
 }
 
@@ -880,7 +298,6 @@ void CPowerUps::QueueRebuildSnapshot(size_t MapIdx)
 
 	auto pShared = m_pShared;
 	CMultiMaps *pMultiMap = MultiMaps(MapIdx);
-	CZoneManager *pZoneManager = &GameServer()->m_ZoneManager;
 	if(!pMultiMap)
 	{
 		CLockScope Lock(pShared->m_CacheLock);
@@ -901,7 +318,7 @@ void CPowerUps::QueueRebuildSnapshot(size_t MapIdx)
 		Generation = It->second;
 	}
 
-	auto pData = std::make_shared<SSpawnBuildData>(SnapshotBuildData(pMultiMap, pZoneManager));
+	auto pData = std::make_shared<SSpawnBuildData>(SnapshotBuildData(pMultiMap));
 
 	{
 		CLockScope Lock(pShared->m_CacheLock);
@@ -1174,8 +591,6 @@ void CPowerUps::TrySpawn()
 		return;	
 	if(!g_Config.m_SvAccounts)
 		return; // Powerups require accounts to store the data
-	if(GameServer()->GlobalTuning(DefaultMapIndex)->m_TeleGrenade)
-		return; // nah, too much work to make them work with tele grenades
 	const int ActivePlayers = ActivePlayerCount();
 	if(ActivePlayers == 0)
 		return;
