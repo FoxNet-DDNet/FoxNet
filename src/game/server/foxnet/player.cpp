@@ -621,20 +621,36 @@ bool CPlayer::UseItem(const CItemConfig *pCfg, int OverrideValue, bool Force)
 	if(!Acc()->m_LoggedIn && !Force)
 		return false;
 
+	const bool Owned = Force || OwnsItem(pCfg->m_pName);
+
 	// Consumables (loot cases)
 	if(HasFlag(pCfg->m_Flags, EItemFlag::LootCase))
 	{
-		OpenLootCase(*pCfg);
-		return true;
+		if(!Owned)
+		{
+			SendChatFmt("You don't own '%s'. Buy it in the shop first.", pCfg->m_pName);
+			return false;
+		}
+		return OpenLootCase(*pCfg);
 	}
 
 	if(!HasFlag(pCfg->m_Flags, EItemFlag::Consumable) && !HasFlag(pCfg->m_Flags, EItemFlag::Equippable))
 		return false;
 
-	CInventoryEntry &Entry = Inv()->Entry(pCfg->m_pName);
-	const bool CurrentlyEquipped = Entry.m_Value;
+	auto It = Inv()->m_Map.find(pCfg->m_pName);
+	const bool CurrentlyEquipped = It != Inv()->m_Map.end() && It->second.m_Value != 0;
 
 	int Equip = OverrideValue >= 0 ? OverrideValue : !CurrentlyEquipped;
+
+	if(!Owned && Equip != 0)
+	{
+		SendChatFmt("You don't own '%s'. Buy it in the shop first.", pCfg->m_pName);
+		return false;
+	}
+	if(It == Inv()->m_Map.end() && Equip == 0) // nothing to unequip
+		return false;
+
+	CInventoryEntry &Entry = Inv()->Entry(pCfg->m_pName);
 
 	const bool IsUpgrade = HasFlag(pCfg->m_Flags, EItemFlag::Upgrade); // Upgrades aren't cosmetics
 
