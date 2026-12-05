@@ -490,7 +490,6 @@ private:
 	void OverrideSnap(int SnappingClient, CNetObj_ClientInfo &ClientInfo);
 	void RainbowSnap(int SnappingClient, CNetObj_ClientInfo &ClientInfo);
 	void RainbowTick();
-	void ExpireItems();
 
 	void FoxNetTick();
 
@@ -514,6 +513,7 @@ private:
 	bool HasImportantBroadcast() const;
 
 public:
+	void ExpireItems();
 	void ForceStopLootBoxOpening() { m_LootBoxData.m_Ticks = -1; }
 	bool OpeningLootBox() const { return m_LootBoxData.m_Ticks > 0; }
 

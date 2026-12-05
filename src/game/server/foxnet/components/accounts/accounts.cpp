@@ -943,6 +943,9 @@ void CAccounts::OnLogin(int ClientId, CAccResult &Res, const char *pSuccessMessa
 
 				pPlayer->UseItem(Item.first.c_str(), Val, true);
 			}
+
+			// Items may have expired while the account was offline
+			pPlayer->ExpireItems();
 		}
 
 		ClaimDailyReward(ClientId);
