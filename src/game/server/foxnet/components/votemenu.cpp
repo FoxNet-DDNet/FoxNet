@@ -144,6 +144,16 @@ constexpr auto concat(
 
 constexpr std::array<std::string_view, 11> VotePrefixes = {"•", "─", "➤", ">", "›", "⇨", "‣", "⁃", "◆", "◇", "│"};
 
+constexpr size_t LongestVotePrefix()
+{
+	size_t Longest = 0;
+	for(const auto &Prefix : VotePrefixes)
+		Longest = Prefix.size() > Longest ? Prefix.size() : Longest;
+	return Longest;
+}
+// AddVoteText appends a prefix and a space, MAX_VOTE_LENGTH is derived from this
+static_assert((int)LongestVotePrefix() + 1 <= MAX_VOTE_PREFIX_LENGTH, "MAX_VOTE_PREFIX_LENGTH is too small for VotePrefixes");
+
 constexpr std::array<std::string_view, 3> ExtraPrefixes = {
 	"☒", "☐", "╭"};
 
@@ -2363,7 +2373,15 @@ bool CVoteMenu::ExecMailCmd(int ClientId, const CMailBox::CMail &Mail)
 void CVoteMenu::AddVoteImpl(const char *pDesc)
 {
 	const int Length = str_length(pDesc);
-	dbg_assert(Length < VOTE_DESC_LENGTH, "Vote description too long: %d '%s'", Length, pDesc);
+	if(Length >= VOTE_DESC_LENGTH)
+	{
+		// config and account data reach this, truncate instead of aborting
+		char aBuf[VOTE_DESC_LENGTH];
+		str_copy(aBuf, pDesc, sizeof(aBuf));
+		log_error("votemenu", "Vote description too long (%d), truncated: '%s'", Length, pDesc);
+		m_vDescriptions.emplace_back(aBuf);
+		return;
+	}
 	m_vDescriptions.emplace_back(pDesc);
 }
 

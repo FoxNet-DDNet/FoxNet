@@ -10,10 +10,14 @@
 #include <game/server/foxnet/component.h>
 #include <game/server/foxnet/components/accounts/accounts.h>
 #include <game/server/player.h>
+#include <game/voting.h>
 
 #include <array>
 
-constexpr int MAX_VOTE_LENGTH = 60; // if a vote exceeds this and has a prefix, it will be truncated
+// longest prefix is a 3 byte utf8 glyph plus a space
+constexpr int MAX_VOTE_PREFIX_LENGTH = 4;
+// leaves room for a prefix and the null terminator
+constexpr int MAX_VOTE_LENGTH = VOTE_DESC_LENGTH - MAX_VOTE_PREFIX_LENGTH - 1;
 
 enum Pages
 {
