@@ -12,8 +12,10 @@
 #include <game/server/gamecontext.h>
 #include <game/server/player.h>
 
+#include <algorithm>
 #include <cinttypes>
 #include <limits>
+#include <vector>
 
 static int GetIntOrDefault(IDbConnection *pSql, int Col, int DefaultValue = 0)
 {
@@ -88,120 +90,142 @@ static bool LoadInventoryAndEquipment(IDbConnection *pSql, const char *pUsername
 	return true;
 }
 
-static bool UpdateItemValues(IDbConnection *pSql, const char *pUsername, const CInventory &Inv, char *pError, int ErrorSize)
+// One statement per chunk instead of one per item, a logout used to cost a round trip each
+static bool InsertOwnedItems(IDbConnection *pSql, const char *pUsername, const CInventory &Inv, char *pError, int ErrorSize)
 {
-	struct SEquip
-	{
-		const char *pName;
-		int Val;
-	};
-	struct SQty
-	{
-		const char *pName;
-		int Qty;
-	};
-	struct STime
-	{
-		const char *pName;
-		int64_t Acq;
-		int64_t Exp;
-	};
-
-	std::vector<SEquip> vEquip;
-	std::vector<SQty> vQty;
-	std::vector<STime> vTime;
-
+	std::vector<const std::pair<const std::string, CInventoryEntry> *> vpOwned;
 	for(const auto &Item : Inv.m_Map)
 	{
-		const std::string &Name = Item.first;
+		if(Item.second.m_Quantity > 0)
+			vpOwned.push_back(&Item);
+	}
+	if(vpOwned.empty())
+		return true;
+
+	constexpr size_t MaxRowsPerInsert = 64;
+	constexpr size_t RowLen = 21; // ", (?, ?, ?, ?, ?, '')"
+	for(size_t Start = 0; Start < vpOwned.size(); Start += MaxRowsPerInsert)
+	{
+		const size_t End = std::min(Start + MaxRowsPerInsert, vpOwned.size());
+
+		char aIns[MaxRowsPerInsert * RowLen + 256];
+		str_format(aIns, sizeof(aIns),
+			"%s INTO foxnet_account_inventory (Username, ItemName, Quantity, AcquiredAt, ExpiresAt, Meta) VALUES ",
+			pSql->InsertIgnore());
+		for(size_t i = Start; i < End; i++)
+			str_append(aIns, i == Start ? "(?, ?, ?, ?, ?, '')" : ", (?, ?, ?, ?, ?, '')", sizeof(aIns));
+		if(!pSql->PrepareStatement(aIns, pError, ErrorSize))
+			return false;
+
+		int Param = 1;
+		for(size_t i = Start; i < End; i++)
+		{
+			const CInventoryEntry &Entry = vpOwned[i]->second;
+			pSql->BindString(Param++, pUsername);
+			pSql->BindString(Param++, vpOwned[i]->first.c_str());
+			pSql->BindInt(Param++, Entry.m_Quantity);
+			pSql->BindInt64(Param++, Entry.m_AcquiredAt);
+			pSql->BindInt64(Param++, Entry.m_ExpiresAt);
+		}
+		int NumIns = 0;
+		if(!pSql->ExecuteUpdate(&NumIns, pError, ErrorSize))
+			return false;
+	}
+	return true;
+}
+
+// One statement per chunk, the ELSE branches leave rows outside the chunk alone
+static bool UpdateItemValues(IDbConnection *pSql, const char *pUsername, const CInventory &Inv, char *pError, int ErrorSize)
+{
+	struct SRow
+	{
+		const char *m_pName;
+		int m_Value;
+		int m_Quantity;
+		int64_t m_Acq;
+		int64_t m_Exp;
+		bool m_HasTimes;
+	};
+
+	std::vector<SRow> vRows;
+	vRows.reserve(Inv.m_Map.size());
+	for(const auto &Item : Inv.m_Map)
+	{
 		const CInventoryEntry &Entry = Item.second;
-
-		vQty.push_back({Name.c_str(), Entry.m_Quantity});
-		vEquip.push_back({Name.c_str(), Entry.m_Value});
-
-		if(Entry.m_Quantity > 0)
-			vTime.push_back({Name.c_str(), Entry.m_AcquiredAt, Entry.m_ExpiresAt});
+		vRows.push_back({Item.first.c_str(), Entry.m_Value, Entry.m_Quantity,
+			Entry.m_AcquiredAt, Entry.m_ExpiresAt, Entry.m_Quantity > 0});
 	}
+	if(vRows.empty())
+		return true;
 
-	char aUpd[8192] = "";
-	str_append(aUpd, "UPDATE foxnet_account_inventory SET ", sizeof(aUpd));
+	constexpr size_t MaxRowsPerUpdate = 64;
+	constexpr size_t CaseLen = 14; // " WHEN ? THEN ?"
+	char aUpd[MaxRowsPerUpdate * CaseLen * 4 + 512];
 
-	// Value
-	if(!vEquip.empty())
+	for(size_t Start = 0; Start < vRows.size(); Start += MaxRowsPerUpdate)
 	{
-		str_append(aUpd, "Value = CASE ItemName", sizeof(aUpd));
-		for(size_t e = 0; e < vEquip.size(); e++)
+		const size_t End = std::min(Start + MaxRowsPerUpdate, vRows.size());
+		size_t NumTimes = 0;
+		for(size_t i = Start; i < End; i++)
+		{
+			if(vRows[i].m_HasTimes)
+				NumTimes++;
+		}
+
+		str_copy(aUpd, "UPDATE foxnet_account_inventory SET Value = CASE ItemName", sizeof(aUpd));
+		for(size_t i = Start; i < End; i++)
 			str_append(aUpd, " WHEN ? THEN ?", sizeof(aUpd));
-		str_append(aUpd, " ELSE Value END", sizeof(aUpd));
-	}
-	else
-	{
-		// No items to change -> keep existing Value
-		str_append(aUpd, "Value = Value", sizeof(aUpd));
-	}
-
-	// Quantity
-	str_append(aUpd, ", ", sizeof(aUpd));
-	if(!vQty.empty())
-	{
-		str_append(aUpd, "Quantity = CASE ItemName", sizeof(aUpd));
-		for(size_t q = 0; q < vQty.size(); q++)
+		str_append(aUpd, " ELSE Value END, Quantity = CASE ItemName", sizeof(aUpd));
+		for(size_t i = Start; i < End; i++)
 			str_append(aUpd, " WHEN ? THEN ?", sizeof(aUpd));
 		str_append(aUpd, " ELSE Quantity END", sizeof(aUpd));
-	}
-	else
-	{
-		str_append(aUpd, "Quantity = Quantity", sizeof(aUpd));
-	}
+		if(NumTimes > 0)
+		{
+			str_append(aUpd, ", AcquiredAt = CASE ItemName", sizeof(aUpd));
+			for(size_t i = 0; i < NumTimes; i++)
+				str_append(aUpd, " WHEN ? THEN ?", sizeof(aUpd));
+			str_append(aUpd, " ELSE AcquiredAt END, ExpiresAt = CASE ItemName", sizeof(aUpd));
+			for(size_t i = 0; i < NumTimes; i++)
+				str_append(aUpd, " WHEN ? THEN ?", sizeof(aUpd));
+			str_append(aUpd, " ELSE ExpiresAt END", sizeof(aUpd));
+		}
+		str_append(aUpd, " WHERE Username = ?", sizeof(aUpd));
 
-	// Times
-	if(!vTime.empty())
-	{
-		str_append(aUpd, ", AcquiredAt = CASE ItemName", sizeof(aUpd));
-		for(size_t t = 0; t < vTime.size(); t++)
-			str_append(aUpd, " WHEN ? THEN ?", sizeof(aUpd));
-		str_append(aUpd, " ELSE AcquiredAt END", sizeof(aUpd));
+		if(!pSql->PrepareStatement(aUpd, pError, ErrorSize))
+			return false;
 
-		str_append(aUpd, ", ExpiresAt = CASE ItemName", sizeof(aUpd));
-		for(size_t t = 0; t < vTime.size(); t++)
-			str_append(aUpd, " WHEN ? THEN ?", sizeof(aUpd));
-		str_append(aUpd, " ELSE ExpiresAt END", sizeof(aUpd));
+		int Bind = 1;
+		for(size_t i = Start; i < End; i++)
+		{
+			pSql->BindString(Bind++, vRows[i].m_pName);
+			pSql->BindInt(Bind++, vRows[i].m_Value);
+		}
+		for(size_t i = Start; i < End; i++)
+		{
+			pSql->BindString(Bind++, vRows[i].m_pName);
+			pSql->BindInt(Bind++, vRows[i].m_Quantity);
+		}
+		for(size_t i = Start; i < End; i++)
+		{
+			if(!vRows[i].m_HasTimes)
+				continue;
+			pSql->BindString(Bind++, vRows[i].m_pName);
+			pSql->BindInt64(Bind++, vRows[i].m_Acq);
+		}
+		for(size_t i = Start; i < End; i++)
+		{
+			if(!vRows[i].m_HasTimes)
+				continue;
+			pSql->BindString(Bind++, vRows[i].m_pName);
+			pSql->BindInt64(Bind++, vRows[i].m_Exp);
+		}
+		pSql->BindString(Bind++, pUsername);
+
+		int NumUpdated = 0;
+		if(!pSql->ExecuteUpdate(&NumUpdated, pError, ErrorSize))
+			return false;
 	}
-
-	str_append(aUpd, " WHERE Username = ?", sizeof(aUpd));
-
-	if(!pSql->PrepareStatement(aUpd, pError, ErrorSize))
-		return false;
-
-	int Bind = 1;
-	// Bind Value cases
-	for(const auto &e : vEquip)
-	{
-		pSql->BindString(Bind++, e.pName);
-		pSql->BindInt(Bind++, e.Val);
-	}
-	// Bind Quantity cases
-	for(const auto &q : vQty)
-	{
-		pSql->BindString(Bind++, q.pName);
-		pSql->BindInt(Bind++, q.Qty);
-	}
-	// Bind times
-	for(const auto &t : vTime)
-	{
-		pSql->BindString(Bind++, t.pName);
-		pSql->BindInt64(Bind++, t.Acq);
-	}
-	for(const auto &t : vTime)
-	{
-		pSql->BindString(Bind++, t.pName);
-		pSql->BindInt64(Bind++, t.Exp);
-	}
-
-	pSql->BindString(Bind++, pUsername);
-
-	int NumUpdated = 0;
-	return pSql->ExecuteUpdate(&NumUpdated, pError, ErrorSize);
+	return true;
 }
 static bool LoadMailbox(IDbConnection *pSql, const char *pUsername, CMailBox &MailBox, char *pError, int ErrorSize)
 {
@@ -326,48 +350,6 @@ static bool UpsertConfigBool(IDbConnection *pSql, const char *pUsername, const c
 	return true;
 }
 
-static bool UpserConfigInteger(IDbConnection *pSql, const char *pUsername, const char *pKey, int Value, char *pError, int ErrorSize)
-{
-	{
-		char aIns[256];
-		str_format(aIns, sizeof(aIns),
-			"%s INTO foxnet_account_config (Username, `Key`, Value, Type, UpdatedAt) "
-			"VALUES (?, ?, ?, 'integer', ?)",
-			pSql->InsertIgnore());
-		if(!pSql->PrepareStatement(aIns, pError, ErrorSize))
-			return false;
-		int64_t Now = (int64_t)time(0);
-		int Param = 1;
-		pSql->BindString(Param++, pUsername);
-		pSql->BindString(Param++, pKey);
-		pSql->BindInt(Param++, Value);
-		pSql->BindInt64(Param++, Now);
-		int Num = 0;
-		if(!pSql->ExecuteUpdate(&Num, pError, ErrorSize))
-			return false;
-	}
-	{
-		char aUpd[256];
-		str_copy(aUpd,
-			"UPDATE foxnet_account_config "
-			"SET Value = ?, Type = 'integer', UpdatedAt = ? "
-			"WHERE Username = ? AND `Key` = ?",
-			sizeof(aUpd));
-		if(!pSql->PrepareStatement(aUpd, pError, ErrorSize))
-			return false;
-		int64_t Now = (int64_t)time(0);
-		int Param = 1;
-		pSql->BindInt(Param++, Value);
-		pSql->BindInt64(Param++, Now);
-		pSql->BindString(Param++, pUsername);
-		pSql->BindString(Param++, pKey);
-		int Num = 0;
-		if(!pSql->ExecuteUpdate(&Num, pError, ErrorSize))
-			return false;
-	}
-	return true;
-}
-
 static bool LoadConfigs(IDbConnection *pSql, const char *pUsername, CAccConfigs &Configs, char *pError, int ErrorSize)
 {
 	char aSel[256];
@@ -431,41 +413,106 @@ static bool LoadConfigs(IDbConnection *pSql, const char *pUsername, CAccConfigs 
 	return true;
 }
 
+// Every config in two statements instead of an insert plus an update each
 static bool SaveConfigs(IDbConnection *pSql, const char *pUsername, const CAccConfigs &Configs, char *pError, int ErrorSize)
 {
-	if(!UpsertConfigBool(pSql, pUsername, g_apAccConfigNames[CONFIG_AUTLOGIN], Configs.m_AutoLogin, pError, ErrorSize))
-		return false;
-	if(!UpsertConfigBool(pSql, pUsername, g_apAccConfigNames[CONFIG_SPAWNSOLO], Configs.m_UseSpawnSolo, pError, ErrorSize))
-		return false;
-	if(!UpsertConfigBool(pSql, pUsername, g_apAccConfigNames[CONFIG_FASTINPUTS], Configs.m_FastInputs, pError, ErrorSize))
-		return false;
+	struct SCfgRow
+	{
+		const char *m_pKey;
+		bool m_IsInt;
+		int m_Int;
+		char m_aVal[2];
+	};
 
-	if(!UpsertConfigBool(pSql, pUsername, g_apAccConfigNames[CONFIG_HIDEPOWERUPS], Configs.m_HidePowerUps, pError, ErrorSize))
-		return false;
-	if(!UpsertConfigBool(pSql, pUsername, g_apAccConfigNames[CONFIG_HIDEDISTRACTINGEFFECTS], Configs.m_HideDistractingEffects, pError, ErrorSize))
-		return false;
-	if(!UpserConfigInteger(pSql, pUsername, g_apAccConfigNames[CONFIG_HATITEMFLAGS], Configs.m_HatItemFlags, pError, ErrorSize))
-		return false;
+	auto Boolean = [](int Key, bool Value) -> SCfgRow {
+		return {g_apAccConfigNames[Key], false, 0, {Value ? '1' : '0', 0}};
+	};
+	auto Integer = [](int Key, int Value) -> SCfgRow {
+		return {g_apAccConfigNames[Key], true, Value, {0, 0}};
+	};
 
-	if(!UpsertConfigBool(pSql, pUsername, g_apAccConfigNames[CONFIG_SHOWWEAPONDROPS], Configs.m_ShowWeaponDrops, pError, ErrorSize))
-		return false;
-	if(!UpserConfigInteger(pSql, pUsername, g_apAccConfigNames[CONFIG_WEAPONDROPSUSINGVOTENO], Configs.m_WeaponDropsUsingVoteNo, pError, ErrorSize))
-		return false;
+	const SCfgRow aRows[] = {
+		Boolean(CONFIG_AUTLOGIN, Configs.m_AutoLogin),
+		Boolean(CONFIG_SPAWNSOLO, Configs.m_UseSpawnSolo),
+		Boolean(CONFIG_FASTINPUTS, Configs.m_FastInputs),
+		Boolean(CONFIG_HIDEPOWERUPS, Configs.m_HidePowerUps),
+		Boolean(CONFIG_HIDEDISTRACTINGEFFECTS, Configs.m_HideDistractingEffects),
+		Integer(CONFIG_HATITEMFLAGS, Configs.m_HatItemFlags),
+		Boolean(CONFIG_SHOWWEAPONDROPS, Configs.m_ShowWeaponDrops),
+		Integer(CONFIG_WEAPONDROPSUSINGVOTENO, Configs.m_WeaponDropsUsingVoteNo),
+		Boolean(CONFIG_COSMETIC_RAINBOW, Configs.m_Cosmetics.m_ShowRainbow),
+		Boolean(CONFIG_COSMETIC_GUNS, Configs.m_Cosmetics.m_ShowGuns),
+		Boolean(CONFIG_COSMETIC_INDICATORS, Configs.m_Cosmetics.m_ShowIndicators),
+		Boolean(CONFIG_COSMETIC_DEATHS, Configs.m_Cosmetics.m_ShowDeaths),
+		Boolean(CONFIG_COSMETIC_TRAILS, Configs.m_Cosmetics.m_ShowTrails),
+		Boolean(CONFIG_COSMETIC_HATS, Configs.m_Cosmetics.m_ShowHats),
+		Boolean(CONFIG_COSMETIC_EFFECTS, Configs.m_Cosmetics.m_ShowEffects),
+	};
+	constexpr size_t NumRows = std::size(aRows);
 
-	if(!UpsertConfigBool(pSql, pUsername, g_apAccConfigNames[CONFIG_COSMETIC_RAINBOW], Configs.m_Cosmetics.m_ShowRainbow, pError, ErrorSize))
-		return false;
-	if(!UpsertConfigBool(pSql, pUsername, g_apAccConfigNames[CONFIG_COSMETIC_GUNS], Configs.m_Cosmetics.m_ShowGuns, pError, ErrorSize))
-		return false;
-	if(!UpsertConfigBool(pSql, pUsername, g_apAccConfigNames[CONFIG_COSMETIC_INDICATORS], Configs.m_Cosmetics.m_ShowIndicators, pError, ErrorSize))
-		return false;
-	if(!UpsertConfigBool(pSql, pUsername, g_apAccConfigNames[CONFIG_COSMETIC_DEATHS], Configs.m_Cosmetics.m_ShowDeaths, pError, ErrorSize))
-		return false;
-	if(!UpsertConfigBool(pSql, pUsername, g_apAccConfigNames[CONFIG_COSMETIC_TRAILS], Configs.m_Cosmetics.m_ShowTrails, pError, ErrorSize))
-		return false;
-	if(!UpsertConfigBool(pSql, pUsername, g_apAccConfigNames[CONFIG_COSMETIC_HATS], Configs.m_Cosmetics.m_ShowHats, pError, ErrorSize))
-		return false;
-	if(!UpsertConfigBool(pSql, pUsername, g_apAccConfigNames[CONFIG_COSMETIC_EFFECTS], Configs.m_Cosmetics.m_ShowEffects, pError, ErrorSize))
-		return false;
+	auto BindValue = [&](int Param, const SCfgRow &Row) {
+		if(Row.m_IsInt)
+			pSql->BindInt(Param, Row.m_Int);
+		else
+			pSql->BindString(Param, Row.m_aVal);
+	};
+
+	const int64_t Now = (int64_t)time(0);
+
+	{
+		char aIns[NumRows * 18 + 256]; // ", (?, ?, ?, ?, ?)" per row
+		str_format(aIns, sizeof(aIns),
+			"%s INTO foxnet_account_config (Username, `Key`, Value, Type, UpdatedAt) VALUES ",
+			pSql->InsertIgnore());
+		for(size_t i = 0; i < NumRows; i++)
+			str_append(aIns, i == 0 ? "(?, ?, ?, ?, ?)" : ", (?, ?, ?, ?, ?)", sizeof(aIns));
+		if(!pSql->PrepareStatement(aIns, pError, ErrorSize))
+			return false;
+
+		int Param = 1;
+		for(const auto &Row : aRows)
+		{
+			pSql->BindString(Param++, pUsername);
+			pSql->BindString(Param++, Row.m_pKey);
+			BindValue(Param++, Row);
+			pSql->BindString(Param++, Row.m_IsInt ? "integer" : "bool");
+			pSql->BindInt64(Param++, Now);
+		}
+		int Num = 0;
+		if(!pSql->ExecuteUpdate(&Num, pError, ErrorSize))
+			return false;
+	}
+
+	{
+		// Keys we do not list keep their current value through the ELSE branches
+		char aUpd[NumRows * 28 + 256]; // two " WHEN ? THEN ?" per row
+		str_copy(aUpd, "UPDATE foxnet_account_config SET Value = CASE `Key`", sizeof(aUpd));
+		for(size_t i = 0; i < NumRows; i++)
+			str_append(aUpd, " WHEN ? THEN ?", sizeof(aUpd));
+		str_append(aUpd, " ELSE Value END, Type = CASE `Key`", sizeof(aUpd));
+		for(size_t i = 0; i < NumRows; i++)
+			str_append(aUpd, " WHEN ? THEN ?", sizeof(aUpd));
+		str_append(aUpd, " ELSE Type END, UpdatedAt = ? WHERE Username = ?", sizeof(aUpd));
+		if(!pSql->PrepareStatement(aUpd, pError, ErrorSize))
+			return false;
+
+		int Param = 1;
+		for(const auto &Row : aRows)
+		{
+			pSql->BindString(Param++, Row.m_pKey);
+			BindValue(Param++, Row);
+		}
+		for(const auto &Row : aRows)
+		{
+			pSql->BindString(Param++, Row.m_pKey);
+			pSql->BindString(Param++, Row.m_IsInt ? "integer" : "bool");
+		}
+		pSql->BindInt64(Param++, Now);
+		pSql->BindString(Param++, pUsername);
+		int Num = 0;
+		if(!pSql->ExecuteUpdate(&Num, pError, ErrorSize))
+			return false;
+	}
 
 	return true;
 }
@@ -670,28 +717,8 @@ bool CAccountsWorker::UpdateLogoutState(IDbConnection *pSql, const ISqlData *pDa
 		return false;
 
 	// Upsert owned items (Quantity > 0)
-	for(const auto &kv : pReq->m_Inventory.m_Map)
-	{
-		const CInventoryEntry &E = kv.second;
-		if(E.m_Quantity <= 0)
-			continue;
-
-		char aIns[256];
-		str_format(aIns, sizeof(aIns),
-			"%s INTO foxnet_account_inventory (Username, ItemName, Quantity, AcquiredAt, ExpiresAt, Meta) "
-			"VALUES (?, ?, ?, ?, ?, '')",
-			pSql->InsertIgnore());
-		if(!pSql->PrepareStatement(aIns, pError, ErrorSize))
-			return false;
-		pSql->BindString(1, pReq->m_aUsername);
-		pSql->BindString(2, kv.first.c_str());
-		pSql->BindInt(3, E.m_Quantity);
-		pSql->BindInt64(4, E.m_AcquiredAt);
-		pSql->BindInt64(5, E.m_ExpiresAt);
-		int NumIns = 0;
-		if(!pSql->ExecuteUpdate(&NumIns, pError, ErrorSize))
-			return false;
-	}
+	if(!InsertOwnedItems(pSql, pReq->m_aUsername, pReq->m_Inventory, pError, ErrorSize))
+		return false;
 
 	if(!UpdateItemValues(pSql, pReq->m_aUsername, pReq->m_Inventory, pError, ErrorSize))
 		return false;
@@ -729,28 +756,8 @@ bool CAccountsWorker::SaveInfo(IDbConnection *pSql, const ISqlData *pData, Write
 		return false;
 
 	// Upsert owned items
-	for(const auto &kv : pReq->m_Inventory.m_Map)
-	{
-		const CInventoryEntry &Entry = kv.second;
-		if(Entry.m_Quantity <= 0)
-			continue;
-
-		char aIns[256];
-		str_format(aIns, sizeof(aIns),
-			"%s INTO foxnet_account_inventory (Username, ItemName, Quantity, AcquiredAt, ExpiresAt, Meta) "
-			"VALUES (?, ?, ?, ?, ?, '')",
-			pSql->InsertIgnore());
-		if(!pSql->PrepareStatement(aIns, pError, ErrorSize))
-			return false;
-		pSql->BindString(1, pReq->m_aUsername);
-		pSql->BindString(2, kv.first.c_str());
-		pSql->BindInt(3, Entry.m_Quantity);
-		pSql->BindInt64(4, Entry.m_AcquiredAt);
-		pSql->BindInt64(5, Entry.m_ExpiresAt);
-		int NumIns = 0;
-		if(!pSql->ExecuteUpdate(&NumIns, pError, ErrorSize))
-			return false;
-	}
+	if(!InsertOwnedItems(pSql, pReq->m_aUsername, pReq->m_Inventory, pError, ErrorSize))
+		return false;
 
 	if(!UpdateItemValues(pSql, pReq->m_aUsername, pReq->m_Inventory, pError, ErrorSize))
 		return false;
