@@ -6285,12 +6285,64 @@ bool CServer::OpenRelayOutbox()
 	return true;
 }
 
+// The relay rejects any command that differs from its own trimmed form.
+static std::string TrimRelayCommand(const char *pCommand)
+{
+	const char *pStart = pCommand;
+	while(*pStart != '\0' && (unsigned char)*pStart <= ' ')
+		++pStart;
+	const char *pEnd = pStart + str_length(pStart);
+	while(pEnd > pStart && (unsigned char)pEnd[-1] <= ' ')
+		--pEnd;
+	return std::string(pStart, pEnd - pStart);
+}
+
+// Mirrors the relay's own redaction, so a dropped command can be identified
+// without copying a secret into the log.
+static std::string RelayCommandForLog(const std::string &Command)
+{
+	if(str_startswith(Command.c_str(), "antibot fingerprint_"))
+		return "antibot fingerprint_ <redacted>";
+	const std::string Name = Command.substr(0, Command.find(' '));
+	if(str_startswith_nocase(Name.c_str(), "auth_") || str_find_nocase(Name.c_str(), "password") ||
+		str_find_nocase(Name.c_str(), "token") || str_find_nocase(Name.c_str(), "secret"))
+		return Name + " <redacted>";
+	return Command;
+}
+
+// A rejection carries {"error": "..."}, the only place that says which rule
+// the command broke. An empty result means the answer did not come from the
+// relay, so it must not be read as a rejection of the command.
+static std::string RelayErrorMessage(const IHttpRequest &Request)
+{
+	unsigned char *pBody = nullptr;
+	size_t BodyLength = 0;
+	Request.Result(&pBody, &BodyLength);
+	if(pBody == nullptr || BodyLength == 0)
+		return "";
+	std::string Error;
+	if(json_value *pJson = JsonParse((const char *)pBody, BodyLength))
+	{
+		const json_value *pError = json_object_get(pJson, "error");
+		if(pError->type == json_string)
+			Error = json_string_get(pError);
+		json_value_free(pJson);
+	}
+	return Error;
+}
+
 void CServer::PublishConsoleCommand(const char *pCommand, bool Global, bool Retry, bool Replay)
 {
-	if(!g_Config.m_SvCommandRelayUrl[0] || !g_Config.m_SvCommandRelayToken[0] || !pCommand || !pCommand[0])
+	if(!g_Config.m_SvCommandRelayUrl[0] || !g_Config.m_SvCommandRelayToken[0] || !pCommand)
 		return;
-	const int MaxLength = str_startswith(pCommand, "antibot fingerprint_") ? 1400 : 900;
-	if(str_length(pCommand) > MaxLength || str_find(pCommand, "\n") || str_find(pCommand, "\r"))
+	const std::string Trimmed = TrimRelayCommand(pCommand);
+	if(Trimmed.empty())
+	{
+		log_error("command-relay", "command is empty");
+		return;
+	}
+	const size_t MaxLength = str_startswith(Trimmed.c_str(), "antibot fingerprint_") ? 1400 : 900;
+	if(Trimmed.size() > MaxLength || Trimmed.find('\n') != std::string::npos || Trimmed.find('\r') != std::string::npos)
 	{
 		log_error("command-relay", "command is too long or contains a newline");
 		return;
@@ -6298,7 +6350,7 @@ void CServer::PublishConsoleCommand(const char *pCommand, bool Global, bool Retr
 	OpenRelayOutbox();
 	char aId[UUID_MAXSTRSIZE];
 	FormatUuid(RandomUuid(), aId, sizeof(aId));
-	CRelayCommand Command{aId, pCommand, Global, Retry, Replay, false};
+	CRelayCommand Command{aId, Trimmed, Global, Retry, Replay, false};
 	if(m_pRelayOutbox)
 	{
 		Command.m_Persisted = PersistRelayCommand(Command);
@@ -6318,7 +6370,10 @@ void CServer::UpdateCommandRelay()
 	{
 		if(!m_pRelayRequest->Done())
 			return;
-		if(m_pRelayRequest->State() == EHttpState::DONE && m_pRelayRequest->StatusCode() == 202)
+		const bool Answered = m_pRelayRequest->State() == EHttpState::DONE;
+		const int Status = Answered ? m_pRelayRequest->StatusCode() : 0;
+		const std::string Error = Answered ? RelayErrorMessage(*m_pRelayRequest) : "";
+		if(Answered && Status == 202)
 		{
 			for(size_t i = 0; i < m_RelayBatchSize; i++)
 			{
@@ -6327,14 +6382,37 @@ void CServer::UpdateCommandRelay()
 			}
 			m_RelayNextAttempt = 0;
 		}
+		else if(Answered && (Status == 400 || Status == 409) && !Error.empty())
+		{
+			// The relay will never accept this command, and retrying the batch
+			// would hold back everything queued behind it. Narrow the batch down
+			// to the one command it refuses, then drop that command.
+			if(m_RelayBatchSize > 1)
+			{
+				log_warn("command-relay", "relay rejected a batch of %" PRIzu ", HTTP status %d: %s; retrying one by one",
+					m_RelayBatchSize, Status, Error.c_str());
+				m_RelayIsolate = true;
+			}
+			else
+			{
+				log_error("command-relay", "dropping command rejected by the relay, HTTP status %d: %s: %s",
+					Status, Error.c_str(), RelayCommandForLog(m_RelayCommands.front().m_Command).c_str());
+				RemoveRelayCommand(m_RelayCommands.front().m_Id);
+				m_RelayCommands.pop_front();
+			}
+			m_RelayNextAttempt = 0;
+		}
 		else
 		{
-			if(m_pRelayRequest->State() == EHttpState::DONE)
-				log_warn("command-relay", "publish failed, HTTP status %d; retrying", m_pRelayRequest->StatusCode());
+			if(Answered)
+				log_warn("command-relay", "publish failed, HTTP status %d%s%s; retrying", Status,
+					Error.empty() ? "" : ": ", Error.c_str());
 			else
 				log_warn("command-relay", "publish request failed; retrying");
 			m_RelayNextAttempt = time_get() + time_freq() * 5;
 		}
+		if(m_RelayCommands.empty())
+			m_RelayIsolate = false;
 		m_pRelayRequest.reset();
 	}
 	if(m_RelayCommands.empty() || time_get() < m_RelayNextAttempt)
@@ -6353,9 +6431,10 @@ void CServer::UpdateCommandRelay()
 
 	std::string Json = "{\"commands\":[";
 	size_t BatchSize = 0;
+	const size_t MaxBatchSize = m_RelayIsolate ? 1 : 100;
 	for(const CRelayCommand &Command : m_RelayCommands)
 	{
-		if(BatchSize >= 100)
+		if(BatchSize >= MaxBatchSize)
 			break;
 		if(BatchSize)
 			Json += ",";
@@ -6376,6 +6455,9 @@ void CServer::UpdateCommandRelay()
 	Authorization += g_Config.m_SvCommandRelayToken;
 	m_pRelayRequest->HeaderString("Authorization", Authorization.c_str());
 	m_pRelayRequest->AllowInsecureLoopback(true);
+	// Keep the rejection body; curl discards it as an error otherwise.
+	m_pRelayRequest->FailOnErrorStatus(false);
+	m_pRelayRequest->MaxResponseSize(64 * 1024);
 	m_pRelayRequest->Timeout(CTimeout{2000, 5000, 0, 0});
 	m_pRelayRequest->LogProgress(HTTPLOG::FAILURE);
 	m_pHttp->Run(m_pRelayRequest);

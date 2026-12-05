@@ -126,6 +126,7 @@ class CServer : public IServer
 	void RemoveRelayCommand(const std::string &Id);
 	std::shared_ptr<IHttpRequest> m_pRelayRequest;
 	size_t m_RelayBatchSize = 0;
+	bool m_RelayIsolate = false;
 	int64_t m_RelayNextAttempt = 0;
 	void UpdateCommandRelay();
 	std::shared_ptr<IHttpRequest> m_pRelayPollRequest;
