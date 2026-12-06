@@ -88,6 +88,15 @@ void CItemRegistry::Init()
 		[](CPlayer &pl, const CItemConfig &, int) { pl.SetHalo(true); },
 		[](CPlayer &pl, const CItemConfig &, int) { pl.SetHalo(false); }});
 
+	Add({EItemId::Pixel, EItemType::Effect, "Pixel", "P",
+		EItemFlag::Equippable, EExclusiveGroup::None, 800000, 100,
+		"A retro pixel pet that plays idle games",
+		[](CPlayer &pl, const CItemConfig &, int) { pl.SetPetType(EPetType::Pixel); },
+		[](CPlayer &pl, const CItemConfig &, int) {
+			if(pl.Cosmetics()->m_PetType == EPetType::Pixel)
+				pl.SetPetType(EPetType::None);
+		}});
+
 	// Guns (value-based + types)
 	Add({EItemId::EmoticonGun, EItemType::Gun, "Emoticon Gun", "G_E", EItemFlag::Equippable,
 		EExclusiveGroup::None, // can be combined with type guns in original

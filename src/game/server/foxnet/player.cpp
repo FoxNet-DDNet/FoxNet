@@ -8,6 +8,7 @@
 #include "cosmetics/lovely.h"
 #include "cosmetics/pickup_pet.h"
 #include "cosmetics/rotating_ball.h"
+#include "cosmetics/pixel_pet.h"
 #include "cosmetics/staff_ind.h"
 #include "entities/text/text.h"
 #include "item_registry.h"
@@ -1125,6 +1126,17 @@ void CPlayer::SetHatType(EHatType Type)
 	const vec2 Pos = GetCharacter() ? GetCharacter()->GetPos() : vec2(0, 0);
 	if(Cosmetics()->m_HatType != EHatType::None && PrevType == EHatType::None)
 		new CHeadItem(&GameServer()->m_World, GetCid(), Pos, vec2(0, -45.0f));
+}
+
+void CPlayer::SetPetType(EPetType Type)
+{
+	if(Cosmetics()->m_PetType == Type)
+		return;
+	EPetType PrevType = Cosmetics()->m_PetType;
+	Cosmetics()->m_PetType = Type;
+	const vec2 Pos = GetCharacter() ? GetCharacter()->GetPos() : vec2(0, 0);
+	if(Cosmetics()->m_PetType != EPetType::None && PrevType == EPetType::None)
+		new CPixelPet(&GameServer()->m_World, GetCid(), Pos);
 }
 // NOLINTEND(clang-analyzer-unix.Malloc)
 

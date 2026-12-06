@@ -125,6 +125,13 @@ enum class EHatType
 	COUNT
 };
 
+enum class EPetType
+{
+	None = 0,
+	Pixel,
+	COUNT
+};
+
 enum class ENameEffect
 {
 	None = 0,
@@ -173,6 +180,8 @@ public:
 	bool m_PickupPet = false;
 	bool m_Lissajous = false;
 	bool m_Halo = false;
+
+	EPetType m_PetType = EPetType::None;
 
 	ENameEffect m_NameEffect = ENameEffect::None;
 
@@ -599,6 +608,7 @@ public:
 
 	void SetHeartHat(bool Active);
 	void SetHatType(EHatType Type);
+	void SetPetType(EPetType Type);
 
 	void SetStaffInd(bool Active);
 	void SetPickupPet(bool Active);

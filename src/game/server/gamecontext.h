@@ -915,6 +915,8 @@ private:
 	static void ConDamageIndType(IConsole::IResult *pResult, void *pUserData);
 	static void ConGunType(IConsole::IResult *pResult, void *pUserData);
 	static void ConHatType(IConsole::IResult *pResult, void *pUserData);
+	static void ConPetType(IConsole::IResult *pResult, void *pUserData);
+
 	static void ConNameEffect(IConsole::IResult *pResult, void *pUserData);
 
 	static void ConPhaseGun(IConsole::IResult *pResult, void *pUserData);

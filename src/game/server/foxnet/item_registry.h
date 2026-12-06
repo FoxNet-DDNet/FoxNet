@@ -58,6 +58,7 @@ enum class EItemId
 	Lovely,
 	RotatingBall,
 	Halo,
+	Pixel,
 	Booster,
 	VIP,
 	MVP,

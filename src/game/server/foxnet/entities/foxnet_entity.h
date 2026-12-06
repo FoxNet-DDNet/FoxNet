@@ -48,7 +48,7 @@ public:
 
 	void SnapCosmeticPickupPos(int SnappingClient, int SnapId, int OldFlags, int Owner, const vec2 &Pos, int Type, int SubType, int Rotation = 0, int Alpha = -1, int Flags = 0);
 	void SnapCosmeticLaserPos(int SnappingClient, int SnapId, int Owner, const vec2 &From, const vec2 &To, int TickOffset, int Type, int Alpha = -1, int Flags = 0);
-	void SnapCosmeticProjectilePos(int SnappingClient, int SnapId, int Type, vec2 Pos, vec2 Dir = vec2(0, 0));
+	void SnapCosmeticProjectilePos(int SnappingClient, int SnapId, int Type, vec2 Pos, vec2 Dir = vec2(0, 0), int StartTick = -1);
 
 	void SnapCosmeticPickup(int SnappingClient, int SnapId, int OldFlags, int Owner, const vec2 &Offset, int Type, int SubType, int Rotation = 0, int Alpha = -1, int Flags = 1);
 	void SnapCosmeticLaser(int SnappingClient, int SnapId, int Owner, const vec2 &From, const vec2 &To, int TickOffset, int Type, int Alpha = -1, int Flags = 1);

@@ -372,11 +372,12 @@ void CEntityOwned::SnapCosmeticProjectile(int SnappingClient, int SnapId, int Ow
 	Server()->SnapNewItem(SnapId, Projectile);
 }
 
-void CEntityOwned::SnapCosmeticProjectilePos(int SnappingClient, int SnapId,  int Type, vec2 Pos, vec2 Dir)
+void CEntityOwned::SnapCosmeticProjectilePos(int SnappingClient, int SnapId,  int Type, vec2 Pos, vec2 Dir, int StartTick)
 {
 	const int Id = SnapId;
 
-	const int StartTick = Server()->Tick();
+	if(StartTick < 0)
+		StartTick = Server()->Tick();
 
 	if(length(Dir) > 0.00001f)
 		Dir = normalize(Dir);

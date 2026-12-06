@@ -3258,6 +3258,8 @@ if(SERVER)
     foxnet/cosmetics/lovely.h
     foxnet/cosmetics/pickup_pet.cpp
     foxnet/cosmetics/pickup_pet.h
+    foxnet/cosmetics/pixel_pet.cpp
+    foxnet/cosmetics/pixel_pet.h
     foxnet/cosmetics/rotating_ball.cpp
     foxnet/cosmetics/rotating_ball.h
     foxnet/cosmetics/spawn_solo_indicator.cpp
