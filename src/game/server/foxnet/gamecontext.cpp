@@ -586,6 +586,7 @@ void CGameContext::OnLogin(int ClientId)
 	{
 		SendMovingTilesInfo(ClientId);
 		pPlayer->SetTeam(TEAM_GAME, false);
+		pPlayer->Respawn(true);
 	}
 
 	pPlayer->CheckLevelUp();
