@@ -1435,7 +1435,7 @@ void CAccounts::DeleteMail(const char *pUsername, int64_t MailId)
 	DbPool()->ExecuteWrite(CAccountsWorker::DeleteMail, std::move(pReq), "acc delete mail");
 }
 
-void CAccounts::NewMail(int ClientId, const char *pSubject, const char *pMessage, const char *pCmdName, const char *pCmd)
+void CAccounts::NewMail(int ClientId, const char *pSubject, const char *pMessage, const char *pCmdName, const char *pCmd, bool MarkAsRead)
 {
 	if(!CheckClientId(ClientId))
 		return;
@@ -1449,7 +1449,7 @@ void CAccounts::NewMail(int ClientId, const char *pSubject, const char *pMessage
 	NewMail(pUsername, pSubject, pMessage, pCmdName, pCmd);
 }
 
-void CAccounts::NewMail(const char *pUsername, const char *pSubject, const char *pMessage, const char *pCmdName, const char *pCmd)
+void CAccounts::NewMail(const char *pUsername, const char *pSubject, const char *pMessage, const char *pCmdName, const char *pCmd, bool MarkAsRead)
 {
 	if(!DbPool())
 		return;
@@ -1469,7 +1469,7 @@ void CAccounts::NewMail(const char *pUsername, const char *pSubject, const char 
 	str_copy(pReq->m_aCmdName, pCmdName, sizeof(pReq->m_aCmdName));
 	str_copy(pReq->m_aCmd, pCmd, sizeof(pReq->m_aCmd));
 	pReq->m_UsedCmd = pCmdName[0] == '\0' && pCmd[0] == '\0';
-	pReq->m_Unread = true;
+	pReq->m_Unread = !MarkAsRead;
 
 	AddPending(pRes, [this](CAccResult &AckBase) {
 		if(!AckBase.m_Success)
@@ -2336,7 +2336,7 @@ void CAccounts::SendAdventMail(const char *pUsername, int64_t Year, int Day)
 	if(Day < ADVENT_MAX_DAYS)
 		str_append(aMessage, "\nOpen the next one tomorrow, a door you miss stays shut.", sizeof(aMessage));
 
-	NewMail(pUsername, aSubject, aMessage, aCmdName, aCmd);
+	NewMail(pUsername, aSubject, aMessage, aCmdName, aCmd, true);
 }
 
 void CAccounts::ApplyMoneyDelta(int ClientId, int64_t Delta, bool RequireFunds, std::function<void(bool, bool, int64_t)> &&Cb, bool Absolute)

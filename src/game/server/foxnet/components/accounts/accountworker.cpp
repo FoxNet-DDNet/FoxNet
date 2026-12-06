@@ -1340,8 +1340,8 @@ bool CAccountsWorker::NewMail(IDbConnection *pSql, const ISqlData *pData, Write 
 	char aInsert[512];
 	str_copy(aInsert,
 		"INSERT INTO foxnet_account_mailbox "
-		"(Username, MailId, Subject, Message, Command, CommandName, UsedCommand) "
-		"VALUES (?, ?, ?, ?, ?, ?, ?)",
+		"(Username, MailId, Subject, Message, Command, CommandName, UsedCommand, Unread) "
+		"VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
 		sizeof(aInsert));
 	if(!pSql->PrepareStatement(aInsert, pError, ErrorSize))
 		return false;
@@ -1354,6 +1354,7 @@ bool CAccountsWorker::NewMail(IDbConnection *pSql, const ISqlData *pData, Write 
 	pSql->BindString(Param++, pReq->m_aCmd);
 	pSql->BindString(Param++, pReq->m_aCmdName);
 	pSql->BindInt(Param++, pReq->m_UsedCmd); // UsedCommand = false
+	pSql->BindInt(Param++, pReq->m_Unread); // UsedCommand = false
 
 	int NumInserted = 0;
 	if(!pSql->ExecuteUpdate(&NumInserted, pError, ErrorSize))
@@ -1377,7 +1378,7 @@ bool CAccountsWorker::NewMail(IDbConnection *pSql, const ISqlData *pData, Write 
 		str_copy(M.m_aCmd, pReq->m_aCmd, sizeof(M.m_aCmd));
 		str_copy(M.m_aCmdName, pReq->m_aCmdName, sizeof(M.m_aCmdName));
 		M.m_UsedCmd = false;
-		M.m_Unread = true;
+		M.m_Unread = pReq->m_Unread;
 		pRes->m_MailBox.m_vMails.push_back(M);
 	}
 
