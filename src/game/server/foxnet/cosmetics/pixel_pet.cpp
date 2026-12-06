@@ -75,8 +75,8 @@ const constexpr int FreeRows = 3;
 const constexpr int HomeCheckTicks = 5;
 
 // Roaming time before it picks an idle animation
-const constexpr float AnimAfterMinSeconds = 7.5f;
-const constexpr float AnimAfterMaxSeconds = 20.0f;
+const constexpr float AnimAfterMinSeconds = 5.0f;
+const constexpr float AnimAfterMaxSeconds = 13.0f;
 
 // Out of a game it wanders between these lengths
 const constexpr int RoamMinLength = 4;
