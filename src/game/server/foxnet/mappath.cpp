@@ -103,10 +103,12 @@ static constexpr int gs_GrenadeLaunchReach = 50;
 // And what firing one costs on top of the height and the freeze it passes, so a launch is not
 // taken where walking would do
 static constexpr int gs_GrenadeLaunchCost = 20 * gs_StepCost;
+
 // How many of the tee's flags the search tracks at most, a grenade and door switches together.
 // Each one doubles the search, so this is a cap on how much a map with a lot of switches can ask
 // for; the doors past it are left open. See CGrid::m_FlagStates.
-static constexpr int gs_MaxFlagBits = 3;
+// static constexpr int gs_MaxFlagBits = 3;
+
 // How high a thawed tee gets off the ground by jumping, in tiles: about five and a half for the
 // ground jump and four and a half more for the air jump at default tuning
 static constexpr int gs_JumpReach = 10;
@@ -140,6 +142,7 @@ static constexpr int gs_TravelEdgeSkipMultiplier = 32;
 // comes near it; the limit is only here so a corrupt or hostile map cannot ask for an unbounded
 // allocation.
 static constexpr int gs_MaxCells = 4 * 1024 * 1024;
+
 // The refined search holds two ints per state, and the checkpoint dimension multiplies the state
 // count by the number of groups, so this ceiling is a hundred and twenty-eight megabytes held by
 // the worker while it runs and freed as soon as it is done. High, deliberately, because the maps
@@ -148,7 +151,8 @@ static constexpr int gs_MaxCells = 4 * 1024 * 1024;
 // with thirty of them to fourteen million. Past the ceiling the dimension is dropped and
 // checkpoint teleporters go back to being tiles to stay off, which loses the route on a map built
 // around them but is better than an allocation nobody asked for.
-static constexpr int gs_MaxStates = 16 * 1024 * 1024;
+// static constexpr int gs_MaxStates = 16 * 1024 * 1024;
+
 // Guards the packing of a distance into the top half of the queue key, and any map pathological
 // enough to reach it is not one this is going to say anything useful about anyway.
 static constexpr int gs_MaxDistance = 1 << 30;
