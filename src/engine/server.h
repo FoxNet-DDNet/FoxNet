@@ -529,6 +529,7 @@ public:
 	virtual void OnPreTickTeehistorian() = 0;
 
 	virtual void OnClientRejoin(int ClientId) = 0;
+	virtual void OnClientMapReloaded(int ClientId) = 0; // FoxNet
 	virtual void ReinitPlayerMap(int ClientId, bool Timeout) = 0;
 	virtual void OnSetAuthed(int ClientId, CRconRole *pRole) = 0;
 	virtual bool PlayerExists(int ClientId) const = 0;

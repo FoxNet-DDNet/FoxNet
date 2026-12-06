@@ -32,6 +32,7 @@
 #include <game/server/foxnet/cosmetics/firework.h>
 #include <game/server/foxnet/entities/meteor.h>
 #include <game/server/gamecontext.h>
+#include <game/server/gamecontroller.h>
 #include <game/server/gameworld.h>
 #include <game/server/player.h>
 #include <game/server/teams.h>
@@ -1447,7 +1448,7 @@ bool CPlayer::SendToMap(int Idx)
 	if(Idx == m_MultiMapIndex)
 		return true;
 
-	if((int)GameServer()->m_vMultiMaps.size() < Idx)
+	if(!GameServer()->MultiMapLoaded(Idx))
 		return false;
 
 	if(!GameServer()->m_vMultiMaps[Idx]->m_LoadedSwitchers)
@@ -1463,20 +1464,23 @@ bool CPlayer::SendToMap(int Idx)
 		GameServer()->m_vMultiMaps[Idx]->m_CreatedEntities = true;
 	}
 
+	if(!Server()->ClientIngame(GetCid()))
+		return false;
+
 	int CurMapIndex = MultiMapIdx();
 
-	if(Idx != DefaultMapIndex)
-	{
-		if(!Server()->SendMapByName(GetCid(), GameServer()->m_vMultiMaps[Idx]->m_pMap->BaseName()))
-			return false;
-		m_MultiMapIndex = Idx;
-	}
-	else
-	{
-		if(!Server()->SendMapByName(GetCid(), GameServer()->Map()->BaseName()))
-			return false;
-		m_MultiMapIndex = DefaultMapIndex;
-	}
+	// leave team and die on the old map
+	CGameTeams &Teams = GameServer()->m_pController->Teams();
+	const int Team = Teams.m_Core.Team(GetCid());
+	if(Team != TEAM_FLOCK && Team != TEAM_SUPER)
+		Teams.SetForceCharacterTeam(GetCid(), TEAM_FLOCK);
+	if(CCharacter *pChr = GetCharacter())
+		pChr->Die(GetCid(), WEAPON_GAME);
+
+	const char *pMapName = Idx != DefaultMapIndex ? GameServer()->m_vMultiMaps[Idx]->m_pMap->BaseName() : GameServer()->Map()->BaseName();
+	if(!Server()->SendMapByName(GetCid(), pMapName))
+		return false;
+	m_MultiMapIndex = Idx;
 
 	GameServer()->m_ZoneManager.OnClientReset(GetCid(), CurMapIndex);
 
@@ -1490,31 +1494,9 @@ bool CPlayer::SendToMap(int Idx)
 			pPlayer->SetSpectatorId(-1);
 	}
 
-	CCharacter *pChr = GetCharacter();
-	if(pChr)
-	{
-		pChr->Die(GetCid(), WEAPON_GAME);
-	}
-
-	int CasinoIdx = GameServer()->GetMapIndexByType(EMapType::Casino);
+	// command infos are resent in OnClientMapReloaded, the client drops them while loading
 	if(MultiMapIdx() != DefaultMapIndex)
-	{
-		GameServer()->SendCommandInfo(GetCid(), "exit", "", "Leave to the Main map");
-		GameServer()->SendCommandInfo(GetCid(), "leave", "", "Leave to the Main map");
-
-		if(CasinoIdx != -1)
-			GameServer()->SendCommandInfoRemove(GetCid(), "casino");
-
 		SendChat("Use /exit to leave to the main map.");
-	}
-	else
-	{
-		if(CasinoIdx != -1)
-			GameServer()->SendCommandInfo(GetCid(), "casino", "", "Go to the Casino map");
-
-		GameServer()->SendCommandInfoRemove(GetCid(), "exit");
-		GameServer()->SendCommandInfoRemove(GetCid(), "leave");
-	}
 
 	return true;
 }

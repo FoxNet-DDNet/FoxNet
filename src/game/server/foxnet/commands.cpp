@@ -1750,7 +1750,7 @@ void CGameContext::ConUnloadMultiMap(IConsole::IResult *pResult, void *pUserData
 		if(CheckClientId(UserId) && !pSelf->Server()->ClientSlotEmpty(UserId))
 		{
 			int MultiMapIndex = pSelf->GetMultiMapIdx(UserId);
-			if(MultiMapIndex > DefaultMapIndex)
+			if(MultiMapIndex > DefaultMapIndex && pSelf->MultiMapLoaded(MultiMapIndex))
 				str_copy(aMapName, pSelf->m_vMultiMaps[MultiMapIndex]->m_pMap->BaseName(), sizeof(aMapName));
 		}
 	}
@@ -1772,7 +1772,7 @@ void CGameContext::ConReloadMultiMap(IConsole::IResult *pResult, void *pUserData
 		if(CheckClientId(UserId) && !pSelf->Server()->ClientSlotEmpty(UserId))
 		{
 			int MultiMapIndex = pSelf->GetMultiMapIdx(UserId);
-			if(MultiMapIndex > DefaultMapIndex)
+			if(MultiMapIndex > DefaultMapIndex && pSelf->MultiMapLoaded(MultiMapIndex))
 			{
 				str_copy(aMapName, pSelf->m_vMultiMaps[MultiMapIndex]->m_pMap->BaseName(), sizeof(aMapName));
 			}
@@ -1788,8 +1788,8 @@ void CGameContext::ConListMultiMaps(IConsole::IResult *pResult, void *pUserData)
 	int Idx = 0;
 	for(const auto &MultiMap : pSelf->m_vMultiMaps)
 	{
-		const char *pMapName = MultiMap->m_pMap->BaseName();
-		log_info("multimap", "%d: %s (Type: %d)", Idx, pMapName, (int)MultiMap->m_MapType);
+		if(pSelf->MultiMapLoaded(Idx))
+			log_info("multimap", "%d: %s (Type: %d)", Idx, MultiMap->m_pMap->BaseName(), (int)MultiMap->m_MapType);
 		Idx++;
 	}
 }
@@ -1804,7 +1804,7 @@ void CGameContext::ConSendToMultiMap(IConsole::IResult *pResult, void *pUserData
 
 	int Idx = pSelf->GetMapIndexByMapName(pMapName);
 
-	if(Idx < 0 || (int)pSelf->m_vMultiMaps.size() < Idx)
+	if(!pSelf->MultiMapLoaded(Idx))
 	{
 		log_error("multimap", "Map '%s' isn't loaded", pMapName);
 		return;
@@ -1836,7 +1836,7 @@ void CGameContext::ConCasino(IConsole::IResult *pResult, void *pUserData)
 
 	int Idx = pSelf->GetMapIndexByType(EMapType::Casino);
 
-	if(Idx < 0 || (int)pSelf->m_vMultiMaps.size() < Idx)
+	if(!pSelf->MultiMapLoaded(Idx))
 	{
 		log_error("multimap", "Casino map isn't loaded");
 		return;

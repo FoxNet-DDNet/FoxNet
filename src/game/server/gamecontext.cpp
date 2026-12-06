@@ -4747,6 +4747,8 @@ void CGameContext::OnInit(const void *pPersistentData)
 	m_vMultiMaps[DefaultMapIndex].get()->InitTuning(this, DefaultMapIndex);
 	for(size_t Idx = 0; Idx < m_vMultiMaps.size(); ++Idx)
 	{
+		if(!MultiMapLoaded(Idx))
+			continue;
 		for(auto &pComponent : m_vpComponents)
 			pComponent->OnMapLoad(Idx);
 	}
@@ -5311,6 +5313,8 @@ void CGameContext::OnShutdown(void *pPersistentData)
 	{
 		for(size_t i = 1; i < m_vMultiMaps.size(); i++)
 		{
+			if(!MultiMapLoaded(i))
+				continue;
 			log_info("foxnet", "unloading map id %" PRIzu " (%s)", i, m_vMultiMaps[i]->m_pMap->BaseName());
 			m_vMultiMaps[i]->Unload();
 			m_vMultiMaps[i]->m_pMap = nullptr;
@@ -6337,6 +6341,42 @@ void CGameContext::OnClientRejoin(int ClientId)
 	ClearVotes(ClientId); // FoxNet
 	SendTuningParams(ClientId, m_apPlayers[ClientId]->m_TuneZone);
 }
+
+// <FoxNet
+void CGameContext::OnClientMapReloaded(int ClientId)
+{
+	CPlayer *pPlayer = m_apPlayers[ClientId];
+	if(!pPlayer)
+		return;
+
+	// the client reset all game state on loading the new map
+	ReinitPlayerMap(ClientId, false);
+	m_pController->Teams().SendTeamsState(ClientId);
+	SendStartMessages(ClientId);
+	SendSettings(ClientId);
+	ClearVotes(ClientId);
+	SendTuningParams(ClientId, pPlayer->m_TuneZone);
+	SendRecord(ClientId);
+
+	if(m_aMapInfoMessage[0])
+	{
+		CNetMsg_Sv_MapInfo MapInfoMsg;
+		MapInfoMsg.m_pDescription = m_aMapInfoMessage;
+		Server()->SendPackMsg(&MapInfoMsg, MSGFLAG_VITAL | MSGFLAG_NORECORD, ClientId);
+	}
+
+	const int CasinoIdx = GetMapIndexByType(EMapType::Casino);
+	if(pPlayer->MultiMapIdx() != DefaultMapIndex)
+	{
+		SendCommandInfo(ClientId, "exit", "", "Leave to the Main map");
+		SendCommandInfo(ClientId, "leave", "", "Leave to the Main map");
+		if(CasinoIdx != -1)
+			SendCommandInfoRemove(ClientId, "casino");
+	}
+	else if(CasinoIdx != -1)
+		SendCommandInfo(ClientId, "casino", "", "Go to the Casino map");
+}
+// FoxNet>
 
 void CGameContext::ReinitPlayerMap(int ClientId, bool Timeout)
 {

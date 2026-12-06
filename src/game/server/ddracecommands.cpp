@@ -391,7 +391,7 @@ void CGameContext::ConSetSwitch(IConsole::IResult *pResult, void *pUserData)
 	}
 	const int Team = pChr->Team();
 	const int Switch = pResult->GetInteger(0);
-	if(!in_range(Switch, (int)pSelf->Switchers().size() - 1))
+	if(!in_range(Switch, (int)pChr->Switchers().size() - 1))
 	{
 		log_info("chatresp", "Invalid switch ID");
 		return;

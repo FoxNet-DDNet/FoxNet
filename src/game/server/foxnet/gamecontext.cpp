@@ -168,8 +168,14 @@ void CGameContext::LoadMapByName(const char *pMapName, EMapType Type)
 		return;
 	}
 
+	size_t FreeIdx = m_vMultiMaps.size();
 	for(size_t Idx = 1; Idx < m_vMultiMaps.size(); ++Idx)
 	{
+		if(!MultiMapLoaded(Idx))
+		{
+			FreeIdx = std::min(FreeIdx, Idx);
+			continue;
+		}
 		if(str_comp(m_vMultiMaps[Idx]->m_pMap->BaseName(), pMapName) == 0)
 		{
 			log_error("multimap", "Failed to load map '%s': already loaded", pMapName);
@@ -220,8 +226,11 @@ void CGameContext::LoadMapByName(const char *pMapName, EMapType Type)
 	pNewMap->m_CreatedEntities = false;
 	pNewMap->m_LoadedSwitchers = false;
 
-	const size_t NewMapIndex = m_vMultiMaps.size();
-	m_vMultiMaps.push_back(std::move(pNewMap));
+	const size_t NewMapIndex = FreeIdx;
+	if(NewMapIndex < m_vMultiMaps.size())
+		m_vMultiMaps[NewMapIndex] = std::move(pNewMap);
+	else
+		m_vMultiMaps.push_back(std::move(pNewMap));
 	m_vMultiMaps[NewMapIndex]->InitTuning(this, NewMapIndex);
 
 	LoadMapSettings(NewMapIndex);
@@ -254,7 +263,8 @@ void CGameContext::UnloadMapByName(const char *pMapName)
 				continue;
 			if(pPlayer->MultiMapIdx() != Idx)
 				continue;
-			pPlayer->SendToMap(DefaultMapIndex);
+			if(!pPlayer->SendToMap(DefaultMapIndex))
+				pPlayer->m_MultiMapIndex = DefaultMapIndex;
 		}
 
 		for(auto &pComponent : m_vpComponents)
@@ -262,7 +272,8 @@ void CGameContext::UnloadMapByName(const char *pMapName)
 
 		log_info("multimap", "Map unloaded of type %d: %s", (int)(*It)->m_MapType, pMapName);
 		(*It)->Unload();
-		m_vMultiMaps.erase(It);
+		if(Idx < (int)Switchers().size())
+			Switchers()[Idx].clear();
 	}
 	else
 		log_error("multimap", "Failed to unload map '%s': not found", pMapName);
@@ -332,7 +343,8 @@ void CGameContext::ReloadMapByName(const char *pMapName)
 		if(pPlayer->MultiMapIdx() == Idx)
 		{
 			aWasOnMap[ClientId] = true;
-			pPlayer->SendToMap(DefaultMapIndex);
+			if(!pPlayer->SendToMap(DefaultMapIndex))
+				pPlayer->m_MultiMapIndex = DefaultMapIndex;
 		}
 	}
 
@@ -378,6 +390,8 @@ void CGameContext::UnloadMapsAll()
 {
 	for(size_t Idx = 1; Idx < m_vMultiMaps.size(); ++Idx)
 	{
+		if(!MultiMapLoaded(Idx))
+			continue;
 		log_info("multimap", "Map unloaded of type %d: %s", (int)m_vMultiMaps[Idx]->m_MapType, m_vMultiMaps[Idx]->m_pMap->BaseName());
 		m_vMultiMaps[Idx]->Unload();
 		m_pController->ClearSpawnPoints(Idx);
@@ -386,7 +400,8 @@ void CGameContext::UnloadMapsAll()
 		{
 			if(!pPlayer)
 				continue;
-			pPlayer->SendToMap(DefaultMapIndex);
+			if(!pPlayer->SendToMap(DefaultMapIndex))
+				pPlayer->m_MultiMapIndex = DefaultMapIndex;
 		}
 
 		for(auto &pComponent : m_vpComponents)
@@ -522,7 +537,7 @@ int CGameContext::GetMapIndexByType(EMapType MapType) const
 {
 	for(size_t i = 0; i < m_vMultiMaps.size(); i++)
 	{
-		if(m_vMultiMaps[i]->m_MapType == MapType)
+		if(MultiMapLoaded(i) && m_vMultiMaps[i]->m_MapType == MapType)
 			return i;
 	}
 	return -1;
@@ -531,7 +546,7 @@ int CGameContext::GetMapIndexByMapName(const char *pMapName) const
 {
 	for(size_t i = 0; i < m_vMultiMaps.size(); i++)
 	{
-		if(str_comp(m_vMultiMaps[i]->m_pMap->BaseName(), pMapName) == 0)
+		if(MultiMapLoaded(i) && str_comp(m_vMultiMaps[i]->m_pMap->BaseName(), pMapName) == 0)
 			return i;
 	}
 	return -1;
@@ -549,7 +564,7 @@ const char *CGameContext::MapName(int ClientId)
 		return Map()->BaseName();
 
 	int PlayerMapIndex = pPlayer->MultiMapIdx();
-	if(PlayerMapIndex >= 0 && PlayerMapIndex < (int)m_vMultiMaps.size())
+	if(MultiMapLoaded(PlayerMapIndex))
 		return m_vMultiMaps[PlayerMapIndex]->m_pMap->BaseName();
 	return Map()->BaseName();
 }

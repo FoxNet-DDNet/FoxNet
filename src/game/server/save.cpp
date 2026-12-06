@@ -635,7 +635,7 @@ ESaveResult CSaveTeam::Save(CGameContext *pGameServer, int Team, bool Dry, bool 
 		return ESaveResult::CHAR_NOT_FOUND;
 
 	const int TeamMultiMapIdx = pTeams->MultiMapIndex(Team);
-	const int HighestSwitchNumber = pGameServer->Collision()->m_HighestSwitchNumber;
+	const int HighestSwitchNumber = pGameServer->Collision(TeamMultiMapIdx)->m_HighestSwitchNumber;
 	if(HighestSwitchNumber > 0)
 	{
 		m_pSwitchers = new SSimpleSwitchers[HighestSwitchNumber + 1];
@@ -712,9 +712,9 @@ bool CSaveTeam::Load(CGameContext *pGameServer, int Team, bool KeepCurrentWeakSt
 	}
 
 	int TeamMultiMapIdx = pTeams->MultiMapIndex(Team);
-	if(pGameServer->Collision()->m_HighestSwitchNumber)
+	if(pGameServer->Collision(TeamMultiMapIdx)->m_HighestSwitchNumber)
 	{
-		for(int i = 1; i < std::min(m_HighestSwitchNumber, pGameServer->Collision()->m_HighestSwitchNumber) + 1; i++)
+		for(int i = 1; i < std::min(m_HighestSwitchNumber, pGameServer->Collision(TeamMultiMapIdx)->m_HighestSwitchNumber) + 1; i++)
 		{
 			pGameServer->Switchers()[TeamMultiMapIdx][i].m_aStatus[Team] = m_pSwitchers[i].m_Status;
 			if(m_pSwitchers[i].m_EndTime)

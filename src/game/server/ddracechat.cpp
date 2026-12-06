@@ -770,12 +770,6 @@ void CGameContext::ConSwap(IConsole::IResult *pResult, void *pUserData)
 		return;
 	}
 
-	if(Teams.MultiMapIndex(Team) != pPlayer->MultiMapIdx() && !g_Config.m_SvMultimapAllowInteraction)
-	{
-		log_info("chatresp", "You can't swap with players on different maps.");
-		return;
-	}
-
 	int TargetClientId = -1;
 	if(pResult->NumArguments() == 1)
 	{
@@ -816,6 +810,11 @@ void CGameContext::ConSwap(IConsole::IResult *pResult, void *pUserData)
 	}
 
 	CPlayer *pSwapPlayer = pSelf->m_apPlayers[TargetClientId];
+	if(pSwapPlayer->MultiMapIdx() != pPlayer->MultiMapIdx())
+	{
+		log_info("chatresp", "You can't swap with players on different maps.");
+		return;
+	}
 	if(Team == TEAM_FLOCK || Teams.TeamFlock(Team))
 	{
 		CCharacter *pChr = pPlayer->GetCharacter();

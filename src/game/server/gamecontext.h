@@ -146,9 +146,10 @@ public:
 	}
 	void Unload()
 	{
-		m_pMap->Unload();
+		if(m_pMap)
+			m_pMap->Unload();
 		m_pMap.reset();
-		m_pMap = nullptr;
+		m_MapType = EMapType::None;
 		m_Layers.Unload();
 		m_Collision.Unload();
 		m_LoadedSwitchers = false;
@@ -311,6 +312,11 @@ public:
 		if(MultiMapIdx >= m_vMultiMaps.size())
 			return m_vMultiMaps[DefaultMapIndex]->m_pMap.get();
 		return m_vMultiMaps[MultiMapIdx]->m_pMap.get();
+	}
+	// unloaded maps keep their slot so the indices of the others stay valid
+	bool MultiMapLoaded(size_t MultiMapIdx) const
+	{
+		return MultiMapIdx < m_vMultiMaps.size() && m_vMultiMaps[MultiMapIdx] && m_vMultiMaps[MultiMapIdx]->m_pMap;
 	}
 	int GetMultiMapIdx(int ClientId) const override
 	{
@@ -836,6 +842,7 @@ public:
 	void OnSetAuthed(int ClientId, CRconRole *pRole) override;
 	void ReinitPlayerMap(int ClientId, bool Timeout) override;
 	void OnClientRejoin(int ClientId) override;
+	void OnClientMapReloaded(int ClientId) override; // FoxNet
 
 	void SendStartMessages(int ClientId);
 

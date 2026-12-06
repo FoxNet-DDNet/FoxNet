@@ -2632,6 +2632,8 @@ void CServer::OnNetMsgEnterGame(int ClientId)
 	}
 	else if(!OverrideMapReload)
 		GameServer()->OnClientEnter(ClientId);
+	else
+		GameServer()->OnClientMapReloaded(ClientId); // FoxNet
 }
 
 void CServer::OnNetMsgRconCmd(int ClientId, const char *pCmd)
