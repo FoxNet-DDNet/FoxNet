@@ -600,20 +600,17 @@ void CGameContext::OnLogin(int ClientId)
 	}
 	else if(!Server()->ClientPrevIngame(ClientId))
 	{
-		int UnreadMails = 0;
+		size_t UnreadMails = 0;
 		for(const CMailBox::CMail &Mail : pPlayer->Acc()->m_MailBox.m_vMails)
 		{
-			const bool Unread = Mail.m_Unread || (!Mail.m_UsedCmd && Mail.m_aCmd[0] != '\0');
-			if(Unread)
+			if(Mail.m_Unread)
 				UnreadMails++;
 		}
 
-		char aBuf[256];
 		if(UnreadMails == 0)
-			str_format(aBuf, sizeof(aBuf), "Welcome back, %s!", Server()->ClientName(ClientId));
+			pPlayer->SendChatFmt("Welcome back, %s!", Server()->ClientName(ClientId));
 		else
-			str_format(aBuf, sizeof(aBuf), "Welcome back, %s! You have %d unread mail%s", Server()->ClientName(ClientId), UnreadMails, UnreadMails == 1 ? "" : "s");
-		SendChatTarget(ClientId, aBuf);
+			pPlayer->SendChatFmt("Welcome back, %s! You have %d unread mail%s", Server()->ClientName(ClientId), UnreadMails, UnreadMails == 1 ? "" : "s");
 	}
 
 	ClearVotes(ClientId);
