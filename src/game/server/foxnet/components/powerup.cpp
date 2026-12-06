@@ -45,7 +45,7 @@ namespace
 
 	// Dead zone around the finish, in tiles. Measured to every finish tile rather than to the
 	// line's middle, so a long finish line keeps its whole length clear.
-	constexpr float NoSpawnFinishTiles = 12.0f;
+	constexpr float NoSpawnFinishTiles = 20.0f;
 
 	// How much of the route's opening to throw away, in blocks, or 0 to keep all of it. demon
 	// drops players onto its course through a checkpoint teleporter and puts spawns right where
@@ -56,6 +56,18 @@ namespace
 	// How far off the route a candidate may sit, in tiles. Short on purpose: far enough for the
 	// pockets and ledges beside the way through, not so far that an open map's sky is off-path.
 	constexpr int BranchSteps = 15;
+
+	// What the off-route flood will not walk on. Freeze and death because a pocket reachable
+	// only by freezing is not one beside the course, a teleporter entrance because what lies
+	// past it is not off the route at all, a door because a shut one is a wall, start and
+	// finish because they settle the run, and a flag tile because stepping on it hands the tee
+	// a weapon or throws a switch. A tele exit and an unfreeze tile do nothing underfoot, so
+	// the flood crosses both.
+	constexpr int BranchBlockers = CMapPath::TILEINFO_SOLID | CMapPath::TILEINFO_DEATH |
+				       CMapPath::TILEINFO_FREEZE | CMapPath::TILEINFO_TELEIN |
+				       CMapPath::TILEINFO_TELECHECKIN | CMapPath::TILEINFO_START |
+				       CMapPath::TILEINFO_FINISH | CMapPath::TILEINFO_DOOR |
+				       CMapPath::TILEINFO_FLAGS;
 
 	// What must not be in the 3x3 block around a powerup: freeze of any kind, a death tile, or
 	// either end of a teleporter. Taking a powerup should never cost the run, and a powerup on
@@ -173,11 +185,9 @@ namespace
 				const int Next = Ny * Width + Nx;
 				if(vDepth[Next] != Unvisited)
 					continue;
-				// Walls and death stop it, and so does a teleporter entrance: stepping on
-				// one takes the player elsewhere, so what lies past it is not a few tiles
-				// off the route at all.
-				if(!Grid.Passable(Next) ||
-					Grid.Has(Next, CMapPath::TILEINFO_TELEIN | CMapPath::TILEINFO_TELECHECKIN))
+				// Inert ground only: a tile that acts on whoever stands on it is a wall here,
+				// so a pocket reachable only through freeze is not a pocket beside the course.
+				if(Grid.Has(Next, BranchBlockers))
 					continue;
 				vDepth[Next] = (unsigned char)(Depth + 1);
 				vReached.push_back(Next);
