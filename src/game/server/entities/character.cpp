@@ -2879,11 +2879,6 @@ void CCharacter::DDRacePostCoreTick()
 		if(!m_Alive)
 			return;
 	}
-	// <FoxNet
-	if(m_InsideQuadFreeze)
-		Freeze();
-	// FoxNet>
-
 	// teleport gun
 	if(m_TeleGunTeleport)
 	{
