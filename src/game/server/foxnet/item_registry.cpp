@@ -66,7 +66,7 @@ void CItemRegistry::Init()
 		[](CPlayer &pl, const CItemConfig &, int) { pl.SetSparkle(false); }});
 
 	Add({EItemId::Lovely, EItemType::Effect, "Lovely", "E_L", EItemFlag::Equippable,
-		EExclusiveGroup::None, 18000, 15, "Spreading love huh?",
+		EExclusiveGroup::None, 65000, 15, "Spreading love huh?",
 		[](CPlayer &pl, const CItemConfig &, int) { pl.SetLovely(true); },
 		[](CPlayer &pl, const CItemConfig &, int) { pl.SetLovely(false); }});
 
@@ -89,7 +89,7 @@ void CItemRegistry::Init()
 		[](CPlayer &pl, const CItemConfig &, int) { pl.SetHalo(false); }});
 
 	Add({EItemId::Pixel, EItemType::Effect, "Pixel", "P",
-		EItemFlag::Equippable, EExclusiveGroup::None, 800000, 100,
+		EItemFlag::Equippable, EExclusiveGroup::None, 1000000, 100,
 		"A retro pixel pet that plays idle games",
 		[](CPlayer &pl, const CItemConfig &, int) { pl.SetPetType(EPetType::Pixel); },
 		[](CPlayer &pl, const CItemConfig &, int) {
@@ -245,7 +245,7 @@ void CItemRegistry::Init()
 
 	// Death effects
 	Add({EItemId::DeathExplosive, EItemType::Death, "Explosive Death", "D_E",
-		EItemFlag::Equippable, EExclusiveGroup::DeathEffect, 3250, 2, "Go out with a Boom!",
+		EItemFlag::Equippable, EExclusiveGroup::DeathEffect, 7500, 2, "Go out with a Boom!",
 		[](CPlayer &pl, const CItemConfig &, int) {
 			pl.SetDeathEffect(EDeathEffect::Explosion);
 		},
@@ -255,7 +255,7 @@ void CItemRegistry::Init()
 		}});
 
 	Add({EItemId::DeathHammerHit, EItemType::Death, "Hammer Hit Death", "D_H",
-		EItemFlag::Equippable, EExclusiveGroup::DeathEffect, 3250, 2, "Get Bonked on death!",
+		EItemFlag::Equippable, EExclusiveGroup::DeathEffect, 7500, 2, "Get Bonked on death!",
 		[](CPlayer &pl, const CItemConfig &, int) {
 			pl.SetDeathEffect(EDeathEffect::HammerHit);
 		},
