@@ -54,7 +54,7 @@ public:
 };
 
 static const CQuestDef g_aQuestDefs[] = {
-	{EQuestType::PLAYTIME, false, {{10, 30, 5}, {35, 60, 5}, {70, 90, 5}}, {}},
+	{EQuestType::PLAYTIME, false, {{35, 50, 5}, {60, 90, 5}, {100, 130, 5}}, {}},
 	{EQuestType::POWERUPS, false, {{2, 3, 1}, {3, 4, 1}, {4, 5, 1}}, {}},
 	{EQuestType::FINISH, true, {{1, 1, 1}, {1, 2, 1}, {2, 3, 1}}, {}},
 	{EQuestType::FINISH_NEW, true, {{0, 0, 0}, {1, 1, 1}, {1, 1, 1}}, {}},
