@@ -153,6 +153,7 @@ class CVoteMenu : public CServerComponent
 		// Day the advent page was last drawn for, so it redraws at the rollover
 		int m_AdventDay = 0;
 		int64_t m_QuestMinute = 0;
+		int64_t m_aQuestCompletedToday[NUM_DAILY_QUESTS] = {};
 		bool m_EmojiSupport = false;
 
 		// Mail to open as soon as the database hands it back, see AwaitMail

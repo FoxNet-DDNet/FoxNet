@@ -421,6 +421,49 @@ static bool WriteQuests(IDbConnection *pSql, const ISqlData *pData, Write w, cha
 	return true;
 }
 
+struct CQuestStatsResult : ISqlResult
+{
+	int64_t m_aCompleted[NUM_DAILY_QUESTS] = {};
+};
+
+struct CQuestStatsRequest : ISqlData
+{
+	CQuestStatsRequest(std::shared_ptr<CQuestStatsResult> pRes) :
+		ISqlData(std::move(pRes)) {}
+	int64_t m_Period = 0;
+	int64_t m_aKey[NUM_DAILY_QUESTS] = {};
+};
+
+static bool ReadTodayStats(IDbConnection *pSql, const ISqlData *pData, char *pError, int ErrorSize)
+{
+	const auto *pReq = dynamic_cast<const CQuestStatsRequest *>(pData);
+	auto *pRes = dynamic_cast<CQuestStatsResult *>(pData->m_pResult.get());
+	if(!pReq || !pRes)
+	{
+		str_copy(pError, "ReadTodayStats: bad request/result type", ErrorSize);
+		return false;
+	}
+
+	char aSql[192];
+	str_copy(aSql, "SELECT Slot, QuestKey, COUNT(*) FROM foxnet_account_quests WHERE Period = ? AND Claimed = 1 GROUP BY Slot, QuestKey", sizeof(aSql));
+	if(!pSql->PrepareStatement(aSql, pError, ErrorSize))
+		return false;
+	pSql->BindInt64(1, pReq->m_Period);
+
+	bool End = true;
+	if(!pSql->Step(&End, pError, ErrorSize))
+		return false;
+	while(!End)
+	{
+		const int64_t Slot = GetInt64OrDefault(pSql, 1, -1);
+		if(Slot >= 0 && Slot < NUM_DAILY_QUESTS && GetInt64OrDefault(pSql, 2) == pReq->m_aKey[Slot])
+			pRes->m_aCompleted[Slot] = GetInt64OrDefault(pSql, 3);
+		if(!pSql->Step(&End, pError, ErrorSize))
+			return false;
+	}
+	return true;
+}
+
 static bool ReadFinishedMap(IDbConnection *pSql, const ISqlData *pData, char *pError, int ErrorSize)
 {
 	const auto *pReq = dynamic_cast<const CQuestFinishedRequest *>(pData);
@@ -754,6 +797,31 @@ void CQuests::LoadFinishedMap(int ClientId)
 	pPool->Execute(ReadFinishedMap, std::move(pReq), "quests finished map");
 }
 
+void CQuests::LoadTodayStats()
+{
+	CDbConnectionPool *pPool = ((CServer *)Server())->DbPool();
+	if(!pPool || m_StatsPending)
+		return;
+
+	m_StatsPending = true;
+	const int Generation = m_Generation;
+	auto pRes = std::make_shared<CQuestStatsResult>();
+	auto pReq = std::make_unique<CQuestStatsRequest>(pRes);
+	pReq->m_Period = m_Period;
+	FillKeys(pReq->m_aKey);
+
+	m_vPending.push_back({pRes, [this, Generation](ISqlResult &BaseRes) {
+				      m_StatsPending = false;
+				      auto &Res = static_cast<CQuestStatsResult &>(BaseRes);
+				      if(!Res.m_Success || Generation != m_Generation)
+					      return;
+				      for(int Slot = 0; Slot < NUM_DAILY_QUESTS; Slot++)
+					      m_aCompletedToday[Slot] = Res.m_aCompleted[Slot];
+			      }});
+
+	pPool->Execute(ReadTodayStats, std::move(pReq), "quests today stats");
+}
+
 void CQuests::SaveProgress(int ClientId, bool WaitForCompletion)
 {
 	CDbConnectionPool *pPool = ((CServer *)Server())->DbPool();
@@ -865,6 +933,10 @@ void CQuests::Claim(int ClientId, int Slot)
 
 				      if(!DbSuccess || !Res.m_Claimed)
 					      return;
+
+				      // Shows up right away, the next stats read catches up the other servers
+				      if(Generation == m_Generation)
+					      m_aCompletedToday[Slot]++;
 
 				      // Claimed after the player left, so it goes to the mailbox instead of being lost
 				      CPlayer *pPlayer = GameServer()->m_apPlayers[ClientId];
@@ -1214,12 +1286,21 @@ void CQuests::OnTick()
 		Roll(Period);
 		m_Period = Period;
 		m_RerollPending = false;
+		for(int64_t &Completed : m_aCompletedToday)
+			Completed = 0;
+		m_NextStatsTick = 0;
 		if(Rollover && g_Config.m_SvDailyQuests)
 			GameServer()->SendChat(-1, TEAM_ALL, "New daily quests are out, check /quests");
 	}
 
 	if(!g_Config.m_SvDailyQuests || Server()->Tick() % Server()->TickSpeed() != 0)
 		return;
+
+	if(Server()->Tick() >= m_NextStatsTick)
+	{
+		m_NextStatsTick = Server()->Tick() + Server()->TickSpeed() * 60;
+		LoadTodayStats();
+	}
 
 	const bool PeriodicSave = Server()->Tick() % (Server()->TickSpeed() * 60 * 5) == 0;
 	for(int ClientId = 0; ClientId < MAX_CLIENTS; ClientId++)

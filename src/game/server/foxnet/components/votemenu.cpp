@@ -950,6 +950,16 @@ void CVoteMenu::UpdatePages(int ClientId)
 			m_aClientData[ClientId].m_QuestMinute = Minute;
 			Changes = true;
 		}
+
+		for(int Slot = 0; Slot < NUM_DAILY_QUESTS; Slot++)
+		{
+			const int64_t Completed = GameServer()->m_Quests.CompletedToday(Slot);
+			if(Completed != m_aClientData[ClientId].m_aQuestCompletedToday[Slot])
+			{
+				m_aClientData[ClientId].m_aQuestCompletedToday[Slot] = Completed;
+				Changes = true;
+			}
+		}
 	}
 	if(Page == PAGE_INVENTORY || Page == PAGE_ADMIN)
 	{
@@ -1538,6 +1548,19 @@ void CVoteMenu::PrepareQuests(int ClientId)
 			str_format(aBuf, sizeof(aBuf), "╰ Progress: %" PRId64 "/%" PRId64, std::min(pAcc->m_aQuestProgress[Slot], Quest.m_Target), Quest.m_Target);
 		AddVoteText(aBuf);
 	}
+
+	AddVoteSeparator();
+	AddVoteText(ConvertToSmallCaps("╭─────  Today's Stats"));
+	for(int Slot = 0; Slot < NUM_DAILY_QUESTS; Slot++)
+	{
+		const CQuest &Quest = Quests.Quest(Slot);
+		if(!Quest.Valid())
+			continue;
+		const int64_t Completed = Quests.CompletedToday(Slot);
+		str_format(aBuf, sizeof(aBuf), "│ %s: %" PRId64 " player%s", CQuests::DifficultyName(Quest.m_Difficulty), Completed, Completed == 1 ? "" : "s");
+		AddVoteText(aBuf);
+	}
+	AddVoteText("╰────────────────────");
 }
 
 void CVoteMenu::PrepareNormalVotes(int ClientId)

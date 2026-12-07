@@ -109,6 +109,10 @@ class CQuests : public CServerComponent
 	int64_t m_Period = -1;
 	int m_Generation = 0;
 	bool m_RerollPending = false;
+	// Accounts that completed each of today's quests, across every server on the database
+	int64_t m_aCompletedToday[NUM_DAILY_QUESTS] = {};
+	int m_NextStatsTick = 0;
+	bool m_StatsPending = false;
 	CQuest m_aQuests[NUM_DAILY_QUESTS];
 	std::vector<CQuestMapDifficulty> m_vMapDifficulties;
 	int m_aNextDbTick[MAX_CLIENTS] = {};
@@ -128,6 +132,7 @@ class CQuests : public CServerComponent
 	void ResetSession(int ClientId);
 	void Load(int ClientId);
 	void LoadFinishedMap(int ClientId);
+	void LoadTodayStats();
 	void Claim(int ClientId, int Slot);
 	void SendRewardMail(const char *pUsername, const CQuest &Quest);
 	bool SameSession(int ClientId, const CPlayer *pExpectedPlayer, const char *pUsername) const;
@@ -141,6 +146,7 @@ class CQuests : public CServerComponent
 public:
 	const CQuest &Quest(int Slot) const { return m_aQuests[Slot]; }
 	int64_t Period() const { return m_Period; }
+	int64_t CompletedToday(int Slot) const { return m_aCompletedToday[Slot]; }
 	int64_t SecondsUntilReset() const;
 	static const char *DifficultyName(int Difficulty);
 	void FormatQuest(const CQuest &Quest, char *pBuf, int Size) const;
