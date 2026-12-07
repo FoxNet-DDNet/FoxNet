@@ -195,7 +195,7 @@ void CVoteMenu::OnConsoleInit()
 
 	str_copy(m_aPages[PAGE_BOOSTERS], ConvertToSmallCaps("Boosters"));
 	str_copy(m_aPages[PAGE_ADVENT], ConvertToSmallCaps("Advent Calendar"));
-	str_copy(m_aPages[PAGE_QUESTS], ConvertToSmallCaps("Daily Quests"));
+	str_copy(m_aPages[PAGE_QUESTS], ConvertToSmallCaps("Quests"));
 	str_copy(m_aPages[PAGE_SERVERINFO], ConvertToSmallCaps("Info"));
 	str_copy(m_aPages[PAGE_VOTES], ConvertToSmallCaps("Votes"));
 	str_copy(m_aPages[PAGE_SETTINGS], ConvertToSmallCaps("Settings"));
