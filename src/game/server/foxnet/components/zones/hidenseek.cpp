@@ -18,9 +18,11 @@
 #include <game/mapitems.h>
 #include <game/quad_data.h>
 #include <game/server/entities/character.h>
+#include <game/server/entity.h>
 #include <game/server/foxnet/entities/hidenseek_projectile.h>
 #include <game/server/gamecontext.h>
 #include <game/server/gamecontroller.h>
+#include <game/server/gameworld.h>
 #include <game/server/player.h>
 #include <game/server/teams.h>
 #include <game/teamscore.h>
@@ -90,8 +92,24 @@ static std::string MakeHudCount(const char *pLabel, int Current, int Maximum)
 	return aBuf;
 }
 
+void CHideAndSeekZone::KillPickupDrops()
+{
+	const int MapIdx = (int)MultiMapIndex();
+	CEntity *pNext = nullptr;
+	for(CEntity *pEnt = GameServer()->m_World.FindFirst(CGameWorld::ENTTYPE_PICKUPDROP); pEnt; pEnt = pNext)
+	{
+		pNext = pEnt->TypeNext();
+		if(pEnt->MultiMapIdx() != MapIdx)
+			continue;
+
+		if(AreaContains(pEnt->GetPos()))
+			pEnt->Reset();
+	}
+}
+
 void CHideAndSeekZone::OnTick()
 {
+	KillPickupDrops();
 	UpdateCandidates();
 
 	const int MaxClients = Server()->MaxClients();

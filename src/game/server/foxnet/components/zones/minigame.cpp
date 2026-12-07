@@ -71,17 +71,22 @@ void IMinigame::AddAreaQuad(const CQuadData &QuadData)
 	m_vAreaQuadIndices.push_back(m_vQuads.size() - 1);
 }
 
+bool IMinigame::AreaContains(const vec2 &Pos) const
+{
+	for(size_t Index : m_vAreaQuadIndices)
+	{
+		if(InsideQuad(Pos, m_vQuads[Index]))
+			return true;
+	}
+
+	return false;
+}
+
 bool IMinigame::ContainsPlayer(const CPlayer *pPlayer) const
 {
 	const CCharacter *pChr = pPlayer->GetCharacter();
 	if(!pChr || !pChr->IsAlive())
 		return IsInArea(pPlayer->GetCid()); // nothing to test against, leave ownership as it is
 
-	for(size_t Index : m_vAreaQuadIndices)
-	{
-		if(InsideQuad(pChr->GetPos(), m_vQuads[Index]))
-			return true;
-	}
-
-	return false;
+	return AreaContains(pChr->GetPos());
 }

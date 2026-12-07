@@ -55,6 +55,7 @@ protected:
 	 * that defines where the minigame begins, ContainsPlayer() tests against exactly these quads.
 	 */
 	void AddAreaQuad(const CQuadData &QuadData);
+	[[nodiscard]] bool AreaContains(const vec2 &Pos) const;
 
 	/*
 	 * Reserves a snap id for OnSnap(), freed again when the zone goes away. This is what lets a minigame

@@ -140,6 +140,7 @@ class CHideAndSeekZone : public IMinigame
 
 	// Freezes everyone where the round ended, without a single server side position correction:
 	// the client gets the freeze and the tune zone in the snapshot and predicts the standstill itself
+	void KillPickupDrops();
 	void HoldPlayers();
 	void ReleaseHold(int ClientId);
 	void ReleasePlayers();
