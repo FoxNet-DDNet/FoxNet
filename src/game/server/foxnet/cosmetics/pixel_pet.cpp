@@ -325,9 +325,21 @@ const constexpr float VelSmooth = 0.15f;
 // radius ends up wider than the distance left and it circles the target instead of reaching it
 const constexpr float MaxTurn = 0.6f;
 
-// Last resort, for geometry it cannot get around on its own
-const constexpr float LostRadius = 600.0f;
-const constexpr int LostSeconds = 5;
+// Further than this and it stops chasing, it blows apart and rebuilds next to the owner
+const constexpr float MaxDistance = 2400.0f;
+
+// Teleport: pixels scatter from where they were, then fly back together above the owner
+const constexpr float ExplodeSeconds = 0.32f;
+const constexpr float ExplodeSpeedMin = 8.0f;
+const constexpr float ExplodeSpeedMax = 13.0f;
+const constexpr float ExplodeDrag = 0.86f;
+const constexpr float AppearSeconds = 0.45f;
+// Ring they come in from
+const constexpr float AppearRangeMin = 80.0f;
+const constexpr float AppearRangeMax = 160.0f;
+const constexpr float AppearPull = 0.3f;
+// Each pixel is pulled in a little slower than the one before, so the body builds up behind the head
+const constexpr float AppearStagger = 0.1f;
 
 static vec2 SnapToGrid(const vec2 &Pos)
 {
@@ -480,7 +492,9 @@ CPixelPet::CPixelPet(CGameWorld *pGameWorld, int Owner, vec2 Pos) :
 		Id = Server()->SnapNewId();
 	std::sort(std::begin(m_aSnapIds), std::end(m_aSnapIds));
 
+	// Hidden until the owner has a character, then it flies in like after any respawn
 	Teleport(Pos);
+	m_Warp = EWarp::Gone;
 
 	GameWorld()->InsertEntity(this);
 }
@@ -513,9 +527,16 @@ void CPixelPet::Tick()
 		return;
 	}
 
+	// Bursts where it was the moment the owner dies, and stays gone until they're back
 	if(!GetCharacter())
 	{
-		m_HasCharacter = false;
+		if(m_HasCharacter)
+		{
+			m_HasCharacter = false;
+			StartWarp();
+		}
+		if(m_Warp == EWarp::Explode)
+			TickExplode();
 		return;
 	}
 
@@ -525,15 +546,24 @@ void CPixelPet::Tick()
 	if(!m_HasCharacter)
 	{
 		m_HasCharacter = true;
-		Teleport(OwnerPos);
+		if(m_Warp == EWarp::None)
+			m_Warp = EWarp::Gone;
+	}
+
+	// Teleporting plays out over a few ticks, nothing else runs while it does
+	if(m_Warp != EWarp::None)
+	{
+		TickWarp(OwnerPos);
 		return;
 	}
 
-	// Only bails out if it has been hopelessly far for a while, stuck behind something
-	m_LostTicks = distance(m_HeadPos, OwnerPos) > LostRadius ? m_LostTicks + 1 : 0;
-	if(m_LostTicks > LostSeconds * Server()->TickSpeed())
+	// Too far to run back, so it doesn't trail halfway across the map
+	const float OwnerDistance = distance(m_HeadPos, OwnerPos);
+	if(m_SpawnCatchup && OwnerDistance <= NearRadius)
+		m_SpawnCatchup = false;
+	if(OwnerDistance > MaxDistance && !m_SpawnCatchup)
 	{
-		Teleport(OwnerPos);
+		StartWarp();
 		return;
 	}
 
@@ -2401,22 +2431,134 @@ void CPixelPet::Advance(const vec2 &Cell)
 	m_aSnap[0].m_GridPos = Cell;
 }
 
-void CPixelPet::Stack(const vec2 &Cell)
+// Body in a straight line back from the head, the hidden trail on its last pixel. No step stacks them all on one cell
+void CPixelPet::Place(const vec2 &Head, const vec2 &TailStep)
 {
-	for(auto &Snap : m_aSnap)
-		Snap.m_GridPos = Cell;
+	for(int i = 0; i < MaxLength; i++)
+		m_aSnap[i].m_GridPos = Head + TailStep * (float)std::min(i, NormalLength - 1);
 	m_Length = NormalLength;
 	m_GrowTo = NormalLength;
 	m_ResizeTicks = random_float(ResizeMinSeconds, ResizeMaxSeconds) * Server()->TickSpeed();
-	m_HeadPos = Cell;
+	m_HeadPos = Head;
 	m_Vel = vec2(0.0f, 0.0f);
 	m_StepBudget = 0.0f;
-	m_StepDir = vec2(0.0f, 0.0f);
+	m_StepDir = -TailStep;
 }
 
-void CPixelPet::Teleport(const vec2 &OwnerPos)
+// Scatters the pixels from wherever they are, StartAppear picks them up from there
+void CPixelPet::StartWarp()
 {
-	m_LostTicks = 0;
+	m_Warp = EWarp::Explode;
+	m_WarpTicks = 0;
+	m_SpawnCatchup = false;
+
+	// An idle game ends here, its wall pixels burst with the body and the apple or ball is just gone
+	m_Anim = EIdleAnim::None;
+	m_HasApple = false;
+	m_BallLive = false;
+
+	// Out from the middle of everything drawn, with some spread so a straight line doesn't just stretch
+	vec2 Center = vec2(0.0f, 0.0f);
+	int Count = 0;
+	for(int i = 0; i < m_Length; i++, Count++)
+		Center += m_aSnap[i].m_GridPos;
+	for(unsigned Left = m_Bricks; Left; Left &= Left - 1, Count++)
+		Center += m_aBrickPos[std::countr_zero(Left)];
+	Center /= (float)Count;
+
+	auto Burst = [&](const vec2 &Pos) {
+		const vec2 Out = Pos - Center;
+		const float Angle = length(Out) > 1.0f ? angle(Out) + random_float(-0.6f, 0.6f) : random_float(2.0f * pi);
+		return direction(Angle) * random_float(ExplodeSpeedMin, ExplodeSpeedMax);
+	};
+	for(int i = 0; i < m_Length; i++)
+	{
+		m_aSnap[i].m_AnimPos = m_aSnap[i].m_GridPos;
+		m_aSnap[i].m_AnimVel = Burst(m_aSnap[i].m_GridPos);
+	}
+	for(unsigned Left = m_Bricks; Left; Left &= Left - 1)
+	{
+		const int i = std::countr_zero(Left);
+		m_aBrickAnimPos[i] = m_aBrickPos[i];
+		m_aBrickAnimVel[i] = Burst(m_aBrickPos[i]);
+	}
+}
+
+void CPixelPet::TickExplode()
+{
+	for(int i = 0; i < m_Length; i++)
+	{
+		m_aSnap[i].m_AnimVel *= ExplodeDrag;
+		m_aSnap[i].m_AnimPos += m_aSnap[i].m_AnimVel;
+		m_aSnap[i].m_GridPos = SnapToGrid(m_aSnap[i].m_AnimPos);
+	}
+	for(unsigned Left = m_Bricks; Left; Left &= Left - 1)
+	{
+		const int i = std::countr_zero(Left);
+		m_aBrickAnimVel[i] *= ExplodeDrag;
+		m_aBrickAnimPos[i] += m_aBrickAnimVel[i];
+		m_aBrickPos[i] = SnapToGrid(m_aBrickAnimPos[i]);
+	}
+	m_Pos = m_aSnap[0].m_GridPos;
+
+	if(++m_WarpTicks > ExplodeSeconds * Server()->TickSpeed())
+	{
+		m_Warp = EWarp::Gone;
+		m_Bricks = 0;
+	}
+}
+
+void CPixelPet::StartAppear(const vec2 &OwnerPos)
+{
+	m_Warp = EWarp::Appear;
+	m_WarpTicks = 0;
+	m_AppearOwnerPos = OwnerPos;
+
+	// Pick the spot before placing them, the owner is somewhere else entirely by now
+	m_HomeSide = SIDE_ABOVE;
+	UpdateHome(OwnerPos);
+
+	// The whole body comes back, trailing off to a random side
+	m_Length = NormalLength;
+	m_AppearTail = vec2(rand() % 2 ? PixelSize : -PixelSize, 0.0f);
+	const vec2 Spot = HoverTarget(OwnerPos);
+	for(int i = 0; i < m_Length; i++)
+	{
+		m_aSnap[i].m_AnimPos = Spot + direction(random_float(2.0f * pi)) * random_float(AppearRangeMin, AppearRangeMax);
+		m_aSnap[i].m_GridPos = SnapToGrid(m_aSnap[i].m_AnimPos);
+	}
+}
+
+void CPixelPet::TickWarp(const vec2 &OwnerPos)
+{
+	if(m_Warp == EWarp::Explode)
+		TickExplode();
+	if(m_Warp == EWarp::Gone)
+		StartAppear(OwnerPos);
+	if(m_Warp != EWarp::Appear)
+		return;
+
+	// Each pixel flies to its place in the snake, keeping the spawn spot fixed while it rebuilds
+	const vec2 Head = SnapToGrid(HoverTarget(m_AppearOwnerPos));
+	for(int i = 0; i < m_Length; i++)
+	{
+		m_aSnap[i].m_AnimPos = mix(m_aSnap[i].m_AnimPos, Head + m_AppearTail * (float)i, AppearPull / (1.0f + i * AppearStagger));
+		m_aSnap[i].m_GridPos = SnapToGrid(m_aSnap[i].m_AnimPos);
+	}
+
+	m_Pos = m_aSnap[0].m_GridPos;
+
+	// In its snake form now, Teleport hands it back to roaming from there
+	if(++m_WarpTicks > AppearSeconds * Server()->TickSpeed())
+	{
+		Teleport(m_AppearOwnerPos, m_AppearTail);
+		m_SpawnCatchup = true;
+	}
+}
+
+void CPixelPet::Teleport(const vec2 &OwnerPos, const vec2 &TailStep)
+{
+	m_Warp = EWarp::None;
 	m_Anim = EIdleAnim::None;
 	m_HasApple = false;
 	m_BallLive = false;
@@ -2429,9 +2571,9 @@ void CPixelPet::Teleport(const vec2 &OwnerPos)
 	m_HomeSide = SIDE_ABOVE;
 	UpdateHome(OwnerPos);
 
-	// Every pixel lands on the hover spot, the body unpacks itself as the head crawls off it
+	// Head on the hover spot. Stacked there without a tail step, the body unpacks itself as the head crawls off
 	const vec2 Spot = HoverTarget(OwnerPos);
-	Stack(SnapToGrid(Spot));
+	Place(SnapToGrid(Spot), TailStep);
 	m_HeadPos = Spot;
 	m_Pos = m_HeadPos;
 }
@@ -2457,9 +2599,11 @@ void CPixelPet::UpdateBounds()
 
 void CPixelPet::Snap(int SnappingClient)
 {
-	// Stays up while the owner is paused or in /spec
+	// Stays up while the owner is paused or in /spec. With them dead only the burst shows, to their own team
 	CPlayer *pSnapPlayer;
-	if(!GetCharacter() || !CanSnapEntityNoChar(SnappingClient, &pSnapPlayer))
+	if(m_Warp == EWarp::Gone || !CanSnapEntityNoChar(SnappingClient, &pSnapPlayer))
+		return;
+	if(!GetCharacter() && (m_Warp != EWarp::Explode || (SnappingClient >= 0 && GameServer()->GetDDRaceTeam(SnappingClient) != GameServer()->GetDDRaceTeam(m_Owner))))
 		return;
 
 	if(m_Owner != SnappingClient && pSnapPlayer && !pSnapPlayer->Acc()->m_Configs.m_Cosmetics.m_ShowTrails)

@@ -36,6 +36,9 @@ private:
 	public:
 		// Cell this pixel sits in. Index 0 is the head, the rest is where the head has been
 		vec2 m_GridPos;
+		// Drives m_GridPos while teleporting, when every pixel moves on its own
+		vec2 m_AnimPos;
+		vec2 m_AnimVel;
 	} m_aSnap[MaxLength];
 
 	// Pixels that are drawn and collide, the rest keep trailing the path so growing reveals them
@@ -55,7 +58,24 @@ private:
 	vec2 m_Goal = vec2(0.0f, 0.0f);
 
 	bool m_HasCharacter = false;
-	int m_LostTicks = 0;
+
+	// Teleporting: the pixels blow apart where it was, then fly in and rebuild above the owner
+	enum class EWarp
+	{
+		None,
+		Explode,
+		// Burst is over and the owner is dead, nothing is drawn until they're back
+		Gone,
+		Appear,
+	};
+	EWarp m_Warp = EWarp::None;
+	int m_WarpTicks = 0;
+	// Side the body trails off to as it comes in
+	vec2 m_AppearTail = vec2(0.0f, 0.0f);
+	// Owner position captured when appearing starts, so the spawn animation itself stays in place
+	vec2 m_AppearOwnerPos = vec2(0.0f, 0.0f);
+	// Let it run back to the owner after spawning instead of triggering the distance recovery warp
+	bool m_SpawnCatchup = false;
 
 	// Wanders between random spots once the owner has stood still for a while
 	bool m_Idle = false;
@@ -138,6 +158,9 @@ private:
 	bool m_BlasterIncoming = false;
 	// Where each wall slot is drawn, leftovers slide into the middle from here once the game is over
 	vec2 m_aBrickPos[MaxExtras];
+	// Wall pixels burst along with the body when it teleports out of a game
+	vec2 m_aBrickAnimPos[MaxExtras];
+	vec2 m_aBrickAnimVel[MaxExtras];
 	// Brick blaster's paddle crawls to the middle as a snake instead of sliding in a line
 	bool m_GatherCrawl = false;
 
@@ -277,9 +300,14 @@ private:
 	int PathStep(const vec2 &Cell, const vec2 (&aDir)[4], bool AreaOnly = false);
 	void StepHead();
 	void Advance(const vec2 &Cell);
-	void Stack(const vec2 &Cell);
+	void Place(const vec2 &Head, const vec2 &TailStep);
 
-	void Teleport(const vec2 &OwnerPos);
+	void StartWarp();
+	void TickExplode();
+	void StartAppear(const vec2 &OwnerPos);
+	void TickWarp(const vec2 &OwnerPos);
+
+	void Teleport(const vec2 &OwnerPos, const vec2 &TailStep = vec2(0.0f, 0.0f));
 
 public:
 	CPixelPet(CGameWorld *pGameWorld, int Owner, vec2 Pos);
