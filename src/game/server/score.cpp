@@ -303,7 +303,14 @@ void CScore::ShowTopPoints(int ClientId, int Offset)
 	ExecPlayerThread(CScoreWorker::ShowTopPoints, "show top points", ClientId, "", Offset);
 }
 
-void CScore::RandomMap(int ClientId, int MinStars, int MaxStars, const char *pSize)
+static void CopyRandomMapSizes(CSqlRandomMapRequest *pRequest, const std::vector<std::string> &vSizes)
+{
+	pRequest->m_NumSizes = std::min<int>(vSizes.size(), MAX_RANDOM_MAP_SIZES);
+	for(int i = 0; i < pRequest->m_NumSizes; i++)
+		str_copy(pRequest->m_aaSizes[i], vSizes[i].c_str());
+}
+
+void CScore::RandomMap(int ClientId, int MinStars, int MaxStars, const std::vector<std::string> &vSizes)
 {
 	auto pResult = std::make_shared<CScoreRandomMapResult>(ClientId);
 	GameServer()->m_SqlRandomMapResult = pResult;
@@ -311,7 +318,7 @@ void CScore::RandomMap(int ClientId, int MinStars, int MaxStars, const char *pSi
 	auto Tmp = std::make_unique<CSqlRandomMapRequest>(pResult);
 	Tmp->m_MinStars = MinStars;
 	Tmp->m_MaxStars = MaxStars;
-	str_copy(Tmp->m_aSize, pSize, sizeof(Tmp->m_aSize));
+	CopyRandomMapSizes(Tmp.get(), vSizes);
 	str_copy(Tmp->m_aCurrentMap, GameServer()->Map()->BaseName());
 	str_copy(Tmp->m_aServerType, g_Config.m_SvServerType);
 	str_copy(Tmp->m_aRequestingPlayer, ClientId == -1 ? "nameless tee" : GameServer()->Server()->ClientName(ClientId));
@@ -319,7 +326,7 @@ void CScore::RandomMap(int ClientId, int MinStars, int MaxStars, const char *pSi
 	m_pPool->Execute(CScoreWorker::RandomMap, std::move(Tmp), "random map");
 }
 
-void CScore::RandomUnfinishedMap(int ClientId, int MinStars, int MaxStars, const char *pSize)
+void CScore::RandomUnfinishedMap(int ClientId, int MinStars, int MaxStars, const std::vector<std::string> &vSizes)
 {
 	auto pResult = std::make_shared<CScoreRandomMapResult>(ClientId);
 	GameServer()->m_SqlRandomMapResult = pResult;
@@ -327,7 +334,7 @@ void CScore::RandomUnfinishedMap(int ClientId, int MinStars, int MaxStars, const
 	auto Tmp = std::make_unique<CSqlRandomMapRequest>(pResult);
 	Tmp->m_MinStars = MinStars;
 	Tmp->m_MaxStars = MaxStars;
-	str_copy(Tmp->m_aSize, pSize, sizeof(Tmp->m_aSize));
+	CopyRandomMapSizes(Tmp.get(), vSizes);
 	str_copy(Tmp->m_aCurrentMap, GameServer()->Map()->BaseName());
 	str_copy(Tmp->m_aServerType, g_Config.m_SvServerType);
 	str_copy(Tmp->m_aRequestingPlayer, ClientId == -1 ? "nameless tee" : GameServer()->Server()->ClientName(ClientId));

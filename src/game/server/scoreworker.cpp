@@ -1700,19 +1700,33 @@ bool CScoreWorker::ShowTopPoints(IDbConnection *pSqlServer, const ISqlData *pGam
 	return true;
 }
 
+static void FormatRandomMapSizeCondition(IDbConnection *pSqlServer, const CSqlRandomMapRequest *pData, char *pBuf, int BufSize)
+{
+	pBuf[0] = '\0';
+	if(pData->m_NumSizes <= 0)
+		return;
+	str_append(pBuf, " AND (", BufSize);
+	for(int i = 0; i < pData->m_NumSizes; i++)
+	{
+		if(i > 0)
+			str_append(pBuf, " OR ", BufSize);
+		str_append(pBuf, "Size = ", BufSize);
+		str_append(pBuf, pSqlServer->CollateNocase(), BufSize);
+	}
+	str_append(pBuf, ")", BufSize);
+}
+
 bool CScoreWorker::RandomMap(IDbConnection *pSqlServer, const ISqlData *pGameData, char *pError, int ErrorSize)
 {
 	const auto *pData = dynamic_cast<const CSqlRandomMapRequest *>(pGameData);
 	auto *pResult = dynamic_cast<CScoreRandomMapResult *>(pGameData->m_pResult.get());
 
 	const bool FilterStars = in_range(pData->m_MinStars, 0, 5) && in_range(pData->m_MaxStars, 0, 5);
-	const bool FilterSize = pData->m_aSize[0] != '\0';
 	const char *pStarCondition = FilterStars ? " AND Stars BETWEEN ? AND ?" : "";
-	char aSizeCondition[128] = "";
-	if(FilterSize)
-		str_format(aSizeCondition, sizeof(aSizeCondition), " AND Size = %s", pSqlServer->CollateNocase());
+	char aSizeCondition[1280];
+	FormatRandomMapSizeCondition(pSqlServer, pData, aSizeCondition, sizeof(aSizeCondition));
 
-	char aBuf[512];
+	char aBuf[2048];
 	str_format(aBuf, sizeof(aBuf),
 		"SELECT Map FROM %s_maps "
 		"WHERE Server = ? AND Map != ?%s%s "
@@ -1730,10 +1744,8 @@ bool CScoreWorker::RandomMap(IDbConnection *pSqlServer, const ISqlData *pGameDat
 		pSqlServer->BindInt(BindIndex++, pData->m_MinStars);
 		pSqlServer->BindInt(BindIndex++, pData->m_MaxStars);
 	}
-	if(FilterSize)
-	{
-		pSqlServer->BindString(BindIndex++, pData->m_aSize);
-	}
+	for(int i = 0; i < pData->m_NumSizes; i++)
+		pSqlServer->BindString(BindIndex++, pData->m_aaSizes[i]);
 
 	bool End;
 	if(!pSqlServer->Step(&End, pError, ErrorSize))
@@ -1757,13 +1769,11 @@ bool CScoreWorker::RandomUnfinishedMap(IDbConnection *pSqlServer, const ISqlData
 	auto *pResult = dynamic_cast<CScoreRandomMapResult *>(pGameData->m_pResult.get());
 
 	const bool FilterStars = in_range(pData->m_MinStars, 0, 5) && in_range(pData->m_MaxStars, 0, 5);
-	const bool FilterSize = pData->m_aSize[0] != '\0';
 	const char *pStarCondition = FilterStars ? " AND Stars BETWEEN ? AND ?" : "";
-	char aSizeCondition[128] = "";
-	if(FilterSize)
-		str_format(aSizeCondition, sizeof(aSizeCondition), " AND Size = %s", pSqlServer->CollateNocase());
+	char aSizeCondition[1280];
+	FormatRandomMapSizeCondition(pSqlServer, pData, aSizeCondition, sizeof(aSizeCondition));
 
-	char aBuf[512];
+	char aBuf[2048];
 	str_format(aBuf, sizeof(aBuf),
 		"SELECT Map "
 		"FROM %s_maps "
@@ -1787,10 +1797,8 @@ bool CScoreWorker::RandomUnfinishedMap(IDbConnection *pSqlServer, const ISqlData
 		pSqlServer->BindInt(BindIndex++, pData->m_MinStars);
 		pSqlServer->BindInt(BindIndex++, pData->m_MaxStars);
 	}
-	if(FilterSize)
-	{
-		pSqlServer->BindString(BindIndex++, pData->m_aSize);
-	}
+	for(int i = 0; i < pData->m_NumSizes; i++)
+		pSqlServer->BindString(BindIndex++, pData->m_aaSizes[i]);
 	pSqlServer->BindString(BindIndex++, pData->m_aRequestingPlayer);
 
 	bool End;

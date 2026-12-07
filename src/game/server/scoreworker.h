@@ -27,6 +27,8 @@ enum
 	TIMESTAMP_STR_LENGTH = 20, // 2019-04-02 19:38:36
 	// Every team member name at maximum length, joined by ", " and " & ".
 	MAX_TEAM_NAMES_LENGTH = MAX_CLIENTS * (MAX_NAME_LENGTH + 2),
+	MAX_RANDOM_MAP_SIZES = 16,
+	RANDOM_MAP_SIZE_LENGTH = 8,
 };
 
 struct CScorePlayerResult : ISqlResult
@@ -125,7 +127,7 @@ struct CSqlRandomMapRequest : ISqlData
 	{
 		m_MinStars = -1;
 		m_MaxStars = -1;
-		m_aSize[0] = '\0';
+		m_NumSizes = 0;
 	}
 
 	char m_aServerType[32];
@@ -133,7 +135,8 @@ struct CSqlRandomMapRequest : ISqlData
 	char m_aRequestingPlayer[MAX_NAME_LENGTH];
 	int m_MinStars;
 	int m_MaxStars;
-	char m_aSize[9];
+	char m_aaSizes[MAX_RANDOM_MAP_SIZES][RANDOM_MAP_SIZE_LENGTH];
+	int m_NumSizes;
 };
 
 struct CSqlScoreData : ISqlData

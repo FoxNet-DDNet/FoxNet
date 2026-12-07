@@ -1794,6 +1794,58 @@ void CGameContext::ConListMultiMaps(IConsole::IResult *pResult, void *pUserData)
 	}
 }
 
+void CGameContext::ConAddRandomMapSize(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameContext *pSelf = (CGameContext *)pUserData;
+	char aSize[64];
+	const char *pRest = pResult->GetString(0);
+	while((pRest = str_next_token(pRest, " ", aSize, sizeof(aSize))))
+	{
+		if(!aSize[0])
+			continue;
+		bool Valid = str_length(aSize) < RANDOM_MAP_SIZE_LENGTH;
+		for(const char *p = aSize; *p && Valid; p++)
+			Valid = (*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z');
+		if(!Valid)
+		{
+			log_info("random_map", "Invalid size '%s', use 1-%d letters", aSize, RANDOM_MAP_SIZE_LENGTH - 1);
+			continue;
+		}
+		auto It = std::find_if(pSelf->m_vRandomMapSizes.begin(), pSelf->m_vRandomMapSizes.end(), [&](const std::string &Size) { return str_comp_nocase(Size.c_str(), aSize) == 0; });
+		if(It != pSelf->m_vRandomMapSizes.end())
+			continue;
+		if((int)pSelf->m_vRandomMapSizes.size() >= MAX_RANDOM_MAP_SIZES)
+		{
+			log_info("random_map", "Can't add '%s', at most %d sizes", aSize, MAX_RANDOM_MAP_SIZES);
+			return;
+		}
+		pSelf->m_vRandomMapSizes.emplace_back(aSize);
+	}
+}
+
+void CGameContext::ConRemoveRandomMapSize(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameContext *pSelf = (CGameContext *)pUserData;
+	const char *pSize = pResult->GetString(0);
+	std::erase_if(pSelf->m_vRandomMapSizes, [&](const std::string &Size) { return str_comp_nocase(Size.c_str(), pSize) == 0; });
+}
+
+void CGameContext::ConClearRandomMapSizes(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameContext *pSelf = (CGameContext *)pUserData;
+	pSelf->m_vRandomMapSizes.clear();
+}
+
+void CGameContext::ConListRandomMapSizes(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameContext *pSelf = (CGameContext *)pUserData;
+	int Idx = 0;
+	for(const std::string &Size : pSelf->m_vRandomMapSizes)
+		log_info("random_map", "%d: %s", Idx++, Size.c_str());
+	if(pSelf->m_vRandomMapSizes.empty())
+		log_info("random_map", "No sizes set");
+}
+
 void CGameContext::ConSendToMultiMap(IConsole::IResult *pResult, void *pUserData)
 {
 	CGameContext *pSelf = (CGameContext *)pUserData;
@@ -1923,6 +1975,11 @@ void CGameContext::RegisterFoxNetCommands()
 	Console()->Register("unload_map", "?r[map-name]", CFGFLAG_SERVER, ConUnloadMultiMap, this, "Unload a map by name");
 	Console()->Register("reload_map", "?r[map-name]", CFGFLAG_SERVER, ConReloadMultiMap, this, "Reload a map by name");
 	Console()->Register("list_maps", "", CFGFLAG_SERVER, ConListMultiMaps, this, "Reload a map by name");
+
+	Console()->Register("add_random_map_size", "r[sizes]", CFGFLAG_SERVER, ConAddRandomMapSize, this, "Append map sizes, smallest first, e.g. XS S M L XL XXL WTF");
+	Console()->Register("remove_random_map_size", "s[size]", CFGFLAG_SERVER, ConRemoveRandomMapSize, this, "Remove a map size from the random map size order");
+	Console()->Register("clear_random_map_sizes", "", CFGFLAG_SERVER, ConClearRandomMapSizes, this, "Clear the random map size order");
+	Console()->Register("list_random_map_sizes", "", CFGFLAG_SERVER, ConListRandomMapSizes, this, "List the random map size order");
 
 	Console()->Register("send_to_main_map", "?v[id]", CFGFLAG_SERVER, ConMainMap, this, "Send player to the main map");
 	Console()->Register("send_to_map", "v[id] r[map-name]", CFGFLAG_SERVER, ConSendToMultiMap, this, "Send player to a different loaded map");

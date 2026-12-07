@@ -74,8 +74,7 @@
 #include <utility>
 #include <vector>
 
-static bool ParseRandomMapReason(const char *pReason, int *pMinStars, int *pMaxStars, char *pSize, int SizeBufferSize);
-static bool BuildRandomMapVoteCommand(const char *pBaseCommand, const char *pReason, char *pCommand, int CommandSize);
+static bool BuildRandomMapVoteCommand(const char *pBaseCommand, const char *pReason, const std::vector<std::string> &vSizes, char *pCommand, int CommandSize);
 
 // Not thread-safe!
 class CClientChatLogger : public ILogger
@@ -233,6 +232,7 @@ void CGameContext::Clear()
 	CShop Shop = m_Shop;
 	std::vector<CQuestMapDifficulty> vQuestMapDifficulties = m_Quests.MapDifficulties();
 	bool InitedRandMap = m_InitRandomMap;
+	std::vector<std::string> vRandomMapSizes = std::move(m_vRandomMapSizes);
 	CBoostData BoostData = m_BoostData;
 	std::vector<CServerComponent *> vComponents = m_vpComponents;
 	// The placement-new below resets m_pServer to nullptr, but InitComponent caches it
@@ -258,6 +258,7 @@ void CGameContext::Clear()
 	m_Shop = Shop;
 	m_Quests.MapDifficulties() = std::move(vQuestMapDifficulties);
 	m_InitRandomMap = InitedRandMap;
+	m_vRandomMapSizes = std::move(vRandomMapSizes);
 	m_vpComponents = std::move(vComponents);
 	m_BoostData = BoostData;
 	m_pServer = pServer;
@@ -2635,7 +2636,7 @@ void CGameContext::OnCallVoteNetMessage(const CNetMsg_Cl_CallVote *pMsg, int Cli
 
 				if((str_endswith(pOption->m_aCommand, "random_map") || str_endswith(pOption->m_aCommand, "random_unfinished_map")))
 				{
-					if(!BuildRandomMapVoteCommand(pOption->m_aCommand, pMsg->m_pReason, aCmd, sizeof(aCmd)))
+					if(!BuildRandomMapVoteCommand(pOption->m_aCommand, pMsg->m_pReason, m_vRandomMapSizes, aCmd, sizeof(aCmd)))
 					{
 						SendChatTarget(ClientId, "Invalid random map filter");
 						return;
@@ -3651,130 +3652,178 @@ void CGameContext::ConChangeMap(IConsole::IResult *pResult, void *pUserData)
 	pSelf->m_pController->ChangeMap(pResult->GetString(0));
 }
 
+struct CRandomMapFilter
+{
+	int m_MinStars = -1;
+	int m_MaxStars = -1;
+	char m_aMinSize[RANDOM_MAP_SIZE_LENGTH] = "";
+	char m_aMaxSize[RANDOM_MAP_SIZE_LENGTH] = "";
+};
+
+enum
+{
+	RANDOM_MAP_OP_NONE,
+	RANDOM_MAP_OP_LT,
+	RANDOM_MAP_OP_LE,
+	RANDOM_MAP_OP_GT,
+	RANDOM_MAP_OP_GE,
+};
+
 static bool IsRandomMapReasonSeparator(char c)
 {
 	return c == ':' || c == ' ' || c == '\t' || c == '\r' || c == '\n';
 }
 
-static bool ApplyRandomMapStars(const char *pStars, int *pMinStars, int *pMaxStars)
+static bool IsRandomMapSizeChar(char c)
 {
-	if(pStars == nullptr || pStars[0] == '\0')
-		return true;
-	if(*pMinStars != -1 || *pMaxStars != -1)
-		return false;
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+}
 
-	char aStars[16];
-	str_copy(aStars, pStars, sizeof(aStars));
+static int FindRandomMapSize(const std::vector<std::string> &vSizes, const char *pSize)
+{
+	for(int i = 0; i < (int)vSizes.size(); i++)
+		if(str_comp_nocase(vSizes[i].c_str(), pSize) == 0)
+			return i;
+	return -1;
+}
 
-	char *pDash = nullptr;
-	for(char *p = aStars; *p; p++)
+// Reads a run of digits or letters, returns its length or 0 if empty/too long
+static int ReadRandomMapOperand(const char *pStr, bool Digits, char *pBuf, int BufSize)
+{
+	int Len = 0;
+	while(Digits ? str_isnum(pStr[Len]) : IsRandomMapSizeChar(pStr[Len]))
+		Len++;
+	if(Len == 0 || Len >= BufSize)
+		return 0;
+	str_copy(pBuf, pStr, Len + 1);
+	return Len;
+}
+
+static bool ApplyRandomMapOp(int Op, int Value, int Limit, int *pMin, int *pMax)
+{
+	switch(Op)
 	{
-		if(*p == '-')
-		{
-			if(pDash != nullptr)
-				return false;
-			pDash = p;
-			*pDash = '\0';
-		}
+	case RANDOM_MAP_OP_LT: *pMin = 0, *pMax = Value - 1; break;
+	case RANDOM_MAP_OP_LE: *pMin = 0, *pMax = Value; break;
+	case RANDOM_MAP_OP_GT: *pMin = Value + 1, *pMax = Limit; break;
+	case RANDOM_MAP_OP_GE: *pMin = Value, *pMax = Limit; break;
+	default: *pMin = *pMax = Value;
 	}
+	return *pMin <= *pMax;
+}
 
-	int MinStars;
-	int MaxStars;
-	if(!str_toint(aStars, &MinStars))
+static bool ApplyRandomMapStars(int Op, const char *pFirst, const char *pSecond, CRandomMapFilter *pFilter)
+{
+	if(pFilter->m_MinStars != -1)
 		return false;
-	if(pDash != nullptr)
+
+	int First;
+	if(!str_toint(pFirst, &First) || !in_range(First, 0, 5))
+		return false;
+
+	int Min, Max;
+	if(pSecond[0] != '\0')
 	{
-		if(!str_toint(pDash + 1, &MaxStars))
+		int Second;
+		if(!str_toint(pSecond, &Second) || !in_range(Second, 0, 5))
 			return false;
+		Min = std::min(First, Second);
+		Max = std::max(First, Second);
 	}
-	else
-		MaxStars = MinStars;
-
-	if(MinStars > MaxStars)
-		std::swap(MinStars, MaxStars);
-
-	if(!in_range(MinStars, 0, 5) || !in_range(MaxStars, 0, 5))
+	else if(!ApplyRandomMapOp(Op, First, 5, &Min, &Max))
 		return false;
 
-	*pMinStars = MinStars;
-	*pMaxStars = MaxStars;
+	pFilter->m_MinStars = Min;
+	pFilter->m_MaxStars = Max;
 	return true;
 }
 
-static bool ApplyRandomMapSize(const char *pSizeToken, char *pSize, int SizeBufferSize)
+static bool ApplyRandomMapSize(int Op, const char *pFirst, const char *pSecond, const std::vector<std::string> &vSizes, CRandomMapFilter *pFilter)
 {
-	if(pSizeToken == nullptr || pSizeToken[0] == '\0' || str_comp(pSizeToken, "-") == 0)
-		return true;
-	// Reject anything that isn't plain alphanumeric so a size token can't smuggle
-	// console control characters (';', '#', ...) into the reconstructed vote command
-	for(const char *p = pSizeToken; *p; p++)
-	{
-		if(!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9')))
-			return false;
-	}
-	if(pSize[0] != '\0' && str_comp_nocase(pSize, pSizeToken) != 0)
+	if(pFilter->m_aMinSize[0] != '\0')
 		return false;
 
-	str_copy(pSize, pSizeToken, SizeBufferSize);
+	// exact size works without a configured order
+	if(Op == RANDOM_MAP_OP_NONE && pSecond[0] == '\0')
+	{
+		str_copy(pFilter->m_aMinSize, pFirst);
+		str_copy(pFilter->m_aMaxSize, pFirst);
+		return true;
+	}
+
+	const int First = FindRandomMapSize(vSizes, pFirst);
+	if(First < 0)
+		return false;
+
+	int Min, Max;
+	if(pSecond[0] != '\0')
+	{
+		const int Second = FindRandomMapSize(vSizes, pSecond);
+		if(Second < 0)
+			return false;
+		Min = std::min(First, Second);
+		Max = std::max(First, Second);
+	}
+	else if(!ApplyRandomMapOp(Op, First, (int)vSizes.size() - 1, &Min, &Max))
+		return false;
+
+	str_copy(pFilter->m_aMinSize, vSizes[Min].c_str());
+	str_copy(pFilter->m_aMaxSize, vSizes[Max].c_str());
 	return true;
 }
 
-static bool ParseRandomMapReasonToken(const char *pToken, int *pMinStars, int *pMaxStars, char *pSize, int SizeBufferSize)
+// A token is a chain of items like "XS-L", "<3", "<=M", "2-4", e.g. "XS-L<3"
+static bool ParseRandomMapReasonToken(const char *pToken, const std::vector<std::string> &vSizes, CRandomMapFilter *pFilter)
 {
-	if(pToken[0] == '\0')
+	if(str_comp(pToken, "-") == 0)
 		return true;
 
-	int FirstDigit = -1;
-	for(int i = 0; pToken[i]; i++)
+	const char *p = pToken;
+	while(*p)
 	{
-		if(pToken[i] >= '0' && pToken[i] <= '9')
-		{
-			FirstDigit = i;
-			break;
-		}
-	}
+		int Op = RANDOM_MAP_OP_NONE;
+		if(p[0] == '<' && p[1] == '=')
+			Op = RANDOM_MAP_OP_LE, p += 2;
+		else if(p[0] == '>' && p[1] == '=')
+			Op = RANDOM_MAP_OP_GE, p += 2;
+		else if(p[0] == '<')
+			Op = RANDOM_MAP_OP_LT, p++;
+		else if(p[0] == '>')
+			Op = RANDOM_MAP_OP_GT, p++;
+		else if(p[0] == '=')
+			p++;
 
-	if(FirstDigit == -1)
-		return ApplyRandomMapSize(pToken, pSize, SizeBufferSize);
+		const bool Digits = str_isnum(*p);
+		char aFirst[RANDOM_MAP_SIZE_LENGTH];
+		char aSecond[RANDOM_MAP_SIZE_LENGTH] = "";
+		int Len = ReadRandomMapOperand(p, Digits, aFirst, sizeof(aFirst));
+		if(Len == 0)
+			return false;
+		p += Len;
 
-	char aStars[16] = "";
-	char aSize[9] = "";
-	if(FirstDigit == 0)
-	{
-		int i = 0;
-		while(pToken[i] >= '0' && pToken[i] <= '9')
-			i++;
-		if(pToken[i] == '-')
+		if(*p == '-' && Op == RANDOM_MAP_OP_NONE)
 		{
-			i++;
-			if(!(pToken[i] >= '0' && pToken[i] <= '9'))
+			p++;
+			Len = ReadRandomMapOperand(p, Digits, aSecond, sizeof(aSecond));
+			if(Len == 0)
 				return false;
-			while(pToken[i] >= '0' && pToken[i] <= '9')
-				i++;
+			p += Len;
 		}
-		str_copy(aStars, pToken, std::min<int>(i + 1, sizeof(aStars)));
-		str_copy(aSize, pToken + i, sizeof(aSize));
-	}
-	else
-	{
-		str_copy(aSize, pToken, std::min<int>(FirstDigit + 1, sizeof(aSize)));
-		str_copy(aStars, pToken + FirstDigit, sizeof(aStars));
-	}
 
-	return ApplyRandomMapStars(aStars, pMinStars, pMaxStars) && ApplyRandomMapSize(aSize, pSize, SizeBufferSize);
+		if(Digits ? !ApplyRandomMapStars(Op, aFirst, aSecond, pFilter) : !ApplyRandomMapSize(Op, aFirst, aSecond, vSizes, pFilter))
+			return false;
+	}
+	return true;
 }
 
-static bool ParseRandomMapReason(const char *pReason, int *pMinStars, int *pMaxStars, char *pSize, int SizeBufferSize)
+static bool ParseRandomMapReason(const char *pReason, const std::vector<std::string> &vSizes, CRandomMapFilter *pFilter)
 {
-	*pMinStars = -1;
-	*pMaxStars = -1;
-	pSize[0] = '\0';
+	*pFilter = CRandomMapFilter();
 
 	if(pReason == nullptr || pReason[0] == '\0')
 		return true;
 
-	// The whole reason has to be validated, not just a truncated prefix: the caller appends the
-	// raw reason to the vote command, so any unvalidated tail would run verbatim on vote pass.
+	// The whole reason has to be validated, not just a truncated prefix
 	char aReason[VOTE_CMD_LENGTH];
 	if(str_length(pReason) >= (int)sizeof(aReason))
 		return false;
@@ -3794,7 +3843,7 @@ static bool ParseRandomMapReason(const char *pReason, int *pMinStars, int *pMaxS
 		{
 			const char OriginalChar = *p;
 			*p = '\0';
-			if(!ParseRandomMapReasonToken(pTokenStart, pMinStars, pMaxStars, pSize, SizeBufferSize))
+			if(!ParseRandomMapReasonToken(pTokenStart, vSizes, pFilter))
 				return false;
 			*p = OriginalChar;
 			pTokenStart = nullptr;
@@ -3807,35 +3856,45 @@ static bool ParseRandomMapReason(const char *pReason, int *pMinStars, int *pMaxS
 	return true;
 }
 
-static bool BuildRandomMapVoteCommand(const char *pBaseCommand, const char *pReason, char *pCommand, int CommandSize)
+static bool ResolveRandomMapSizes(const CRandomMapFilter &Filter, const std::vector<std::string> &vSizes, std::vector<std::string> &vOut)
 {
-	if(pReason == nullptr || pReason[0] == '\0')
+	vOut.clear();
+	if(Filter.m_aMinSize[0] == '\0')
+		return true;
+
+	const int Min = FindRandomMapSize(vSizes, Filter.m_aMinSize);
+	const int Max = FindRandomMapSize(vSizes, Filter.m_aMaxSize);
+	if(Min < 0 || Max < 0)
 	{
-		str_copy(pCommand, pBaseCommand, CommandSize);
+		if(str_comp_nocase(Filter.m_aMinSize, Filter.m_aMaxSize) != 0)
+			return false;
+		vOut.emplace_back(Filter.m_aMinSize);
 		return true;
 	}
+	for(int i = std::min(Min, Max); i <= std::max(Min, Max); i++)
+		vOut.push_back(vSizes[i]);
+	return true;
+}
 
-	int MinStars;
-	int MaxStars;
-	char aSize[9];
-	if(!ParseRandomMapReason(pReason, &MinStars, &MaxStars, aSize, sizeof(aSize)))
+static bool BuildRandomMapVoteCommand(const char *pBaseCommand, const char *pReason, const std::vector<std::string> &vSizes, char *pCommand, int CommandSize)
+{
+	CRandomMapFilter Filter;
+	if(!ParseRandomMapReason(pReason, vSizes, &Filter))
+		return false;
+
+	// Rebuilt from validated values only, nothing client-controlled is echoed verbatim
+	char aStars[16] = "";
+	if(Filter.m_MinStars != -1)
+		str_format(aStars, sizeof(aStars), " %d-%d", Filter.m_MinStars, Filter.m_MaxStars);
+	char aSize[2 * RANDOM_MAP_SIZE_LENGTH + 2] = "";
+	if(Filter.m_aMinSize[0] != '\0')
 	{
-		str_copy(pCommand, pBaseCommand, CommandSize);
-		return true;
+		if(str_comp_nocase(Filter.m_aMinSize, Filter.m_aMaxSize) == 0)
+			str_format(aSize, sizeof(aSize), " %s", Filter.m_aMinSize);
+		else
+			str_format(aSize, sizeof(aSize), " %s-%s", Filter.m_aMinSize, Filter.m_aMaxSize);
 	}
-
-	// Rebuild the command from the validated values instead of echoing the raw reason (which is
-	// what upstream does with "%d" stars): MinStars/MaxStars are integers and aSize is guaranteed
-	// alphanumeric, so nothing client-controlled reaches the executed command verbatim.
-	if(MinStars != -1 && aSize[0] != '\0')
-		str_format(pCommand, CommandSize, "%s %d-%d %s", pBaseCommand, MinStars, MaxStars, aSize);
-	else if(MinStars != -1)
-		str_format(pCommand, CommandSize, "%s %d-%d", pBaseCommand, MinStars, MaxStars);
-	else if(aSize[0] != '\0')
-		str_format(pCommand, CommandSize, "%s %s", pBaseCommand, aSize);
-	else
-		str_copy(pCommand, pBaseCommand, CommandSize);
-
+	str_format(pCommand, CommandSize, "%s%s%s", pBaseCommand, aStars, aSize);
 	return true;
 }
 
@@ -3844,14 +3903,16 @@ void CGameContext::ConRandomMap(IConsole::IResult *pResult, void *pUserData)
 	CGameContext *pSelf = (CGameContext *)pUserData;
 
 	const int ClientId = pResult->m_ClientId == -1 ? pSelf->m_VoteCreator : pResult->m_ClientId;
-	int MinStars;
-	int MaxStars;
-	char aSize[9];
-
-	if(!ParseRandomMapReason(pResult->NumArguments() > 0 ? pResult->GetString(0) : "", &MinStars, &MaxStars, aSize, sizeof(aSize)))
+	CRandomMapFilter Filter;
+	std::vector<std::string> vSizes;
+	if(!ParseRandomMapReason(pResult->NumArguments() > 0 ? pResult->GetString(0) : "", pSelf->m_vRandomMapSizes, &Filter) ||
+		!ResolveRandomMapSizes(Filter, pSelf->m_vRandomMapSizes, vSizes))
+	{
+		pSelf->Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "server", "Invalid random map filter");
 		return;
+	}
 
-	pSelf->m_pScore->RandomMap(ClientId, MinStars, MaxStars, aSize);
+	pSelf->m_pScore->RandomMap(ClientId, Filter.m_MinStars, Filter.m_MaxStars, vSizes);
 }
 
 void CGameContext::ConRandomUnfinishedMap(IConsole::IResult *pResult, void *pUserData)
@@ -3859,14 +3920,16 @@ void CGameContext::ConRandomUnfinishedMap(IConsole::IResult *pResult, void *pUse
 	CGameContext *pSelf = (CGameContext *)pUserData;
 
 	const int ClientId = pResult->m_ClientId == -1 ? pSelf->m_VoteCreator : pResult->m_ClientId;
-	int MinStars;
-	int MaxStars;
-	char aSize[9];
-
-	if(!ParseRandomMapReason(pResult->NumArguments() > 0 ? pResult->GetString(0) : "", &MinStars, &MaxStars, aSize, sizeof(aSize)))
+	CRandomMapFilter Filter;
+	std::vector<std::string> vSizes;
+	if(!ParseRandomMapReason(pResult->NumArguments() > 0 ? pResult->GetString(0) : "", pSelf->m_vRandomMapSizes, &Filter) ||
+		!ResolveRandomMapSizes(Filter, pSelf->m_vRandomMapSizes, vSizes))
+	{
+		pSelf->Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "server", "Invalid random map filter");
 		return;
+	}
 
-	pSelf->m_pScore->RandomUnfinishedMap(ClientId, MinStars, MaxStars, aSize);
+	pSelf->m_pScore->RandomUnfinishedMap(ClientId, Filter.m_MinStars, Filter.m_MaxStars, vSizes);
 }
 
 void CGameContext::ConRestart(IConsole::IResult *pResult, void *pUserData)
@@ -4148,7 +4211,7 @@ void CGameContext::ConForceVote(IConsole::IResult *pResult, void *pUserData)
 				char aCommand[VOTE_CMD_LENGTH];
 				if((str_endswith(pOption->m_aCommand, "random_map") || str_endswith(pOption->m_aCommand, "random_unfinished_map")))
 				{
-					if(!BuildRandomMapVoteCommand(pOption->m_aCommand, pResult->NumArguments() > 2 ? pResult->GetString(2) : "", aCommand, sizeof(aCommand)))
+					if(!BuildRandomMapVoteCommand(pOption->m_aCommand, pResult->NumArguments() > 2 ? pResult->GetString(2) : "", pSelf->m_vRandomMapSizes, aCommand, sizeof(aCommand)))
 					{
 						pSelf->Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "server", "Invalid random map filter");
 						return;
@@ -4487,8 +4550,8 @@ void CGameContext::OnConsoleInit()
 	Console()->Register("switch_open", "i[switch]", CFGFLAG_SERVER | CFGFLAG_GAME, ConSwitchOpen, this, "Whether a switch is deactivated by default (otherwise activated)");
 	Console()->Register("pause_game", "", CFGFLAG_SERVER, ConPause, this, "Pause/unpause game");
 	Console()->Register("change_map", "r[map]", CFGFLAG_SERVER | CFGFLAG_STORE, ConChangeMap, this, "Change map");
-	Console()->Register("random_map", "?r[stars_or_size]", CFGFLAG_SERVER | CFGFLAG_STORE, ConRandomMap, this, "Random map, optionally filtered like 1-3, S, 1-3:S, or S 1-3");
-	Console()->Register("random_unfinished_map", "?r[stars_or_size]", CFGFLAG_SERVER | CFGFLAG_STORE, ConRandomUnfinishedMap, this, "Random unfinished map, optionally filtered like 1-3, S, 1-3:S, or S 1-3");
+	Console()->Register("random_map", "?r[stars_or_size]", CFGFLAG_SERVER | CFGFLAG_STORE, ConRandomMap, this, "Random map, optionally filtered like 1-3, <=2, S, XS-L, <L, XS-L<3");
+	Console()->Register("random_unfinished_map", "?r[stars_or_size]", CFGFLAG_SERVER | CFGFLAG_STORE, ConRandomUnfinishedMap, this, "Random unfinished map, optionally filtered like 1-3, <=2, S, XS-L, <L, XS-L<3");
 	Console()->Register("restart", "?i[seconds]", CFGFLAG_SERVER | CFGFLAG_STORE, ConRestart, this, "Restart in x seconds (0 = abort)");
 	Console()->Register("server_alert", "r[message]", CFGFLAG_SERVER, ConServerAlert, this, "Send a server alert message to all players");
 	Console()->Register("mod_alert", "v[id] r[message]", CFGFLAG_SERVER, ConModAlert, this, "Send a moderator alert message to player");

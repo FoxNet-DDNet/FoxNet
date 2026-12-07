@@ -711,7 +711,8 @@ TEST_P(RandomMap, StarsRangeExists)
 TEST_P(RandomMap, SizeExists)
 {
 	InsertMap("Short Map", "Mapper", "Novice", 1, 1, "S");
-	str_copy(m_RandomMapRequest.m_aSize, "S");
+	str_copy(m_RandomMapRequest.m_aaSizes[0], "S");
+	m_RandomMapRequest.m_NumSizes = 1;
 	ASSERT_TRUE(CScoreWorker::RandomMap(m_pConn, &m_RandomMapRequest, m_aError, sizeof(m_aError))) << m_aError;
 	EXPECT_EQ(m_pRandomMapResult->m_ClientId, 0);
 	EXPECT_STREQ(m_pRandomMapResult->m_aMap, "Short Map");
@@ -723,7 +724,8 @@ TEST_P(RandomMap, StarsAndSizeExists)
 	InsertMap("Medium Map", "Mapper", "Novice", 1, 2, "M");
 	m_RandomMapRequest.m_MinStars = 2;
 	m_RandomMapRequest.m_MaxStars = 2;
-	str_copy(m_RandomMapRequest.m_aSize, "M");
+	str_copy(m_RandomMapRequest.m_aaSizes[0], "M");
+	m_RandomMapRequest.m_NumSizes = 1;
 	ASSERT_TRUE(CScoreWorker::RandomMap(m_pConn, &m_RandomMapRequest, m_aError, sizeof(m_aError))) << m_aError;
 	EXPECT_EQ(m_pRandomMapResult->m_ClientId, 0);
 	EXPECT_STREQ(m_pRandomMapResult->m_aMap, "Medium Map");
@@ -735,7 +737,8 @@ TEST_P(RandomMap, StarsAndSizeDoesntExist)
 	InsertMap("Medium Map", "Mapper", "Novice", 1, 2, "M");
 	m_RandomMapRequest.m_MinStars = 2;
 	m_RandomMapRequest.m_MaxStars = 2;
-	str_copy(m_RandomMapRequest.m_aSize, "S");
+	str_copy(m_RandomMapRequest.m_aaSizes[0], "S");
+	m_RandomMapRequest.m_NumSizes = 1;
 	ASSERT_TRUE(CScoreWorker::RandomMap(m_pConn, &m_RandomMapRequest, m_aError, sizeof(m_aError))) << m_aError;
 	EXPECT_EQ(m_pRandomMapResult->m_ClientId, 0);
 	EXPECT_STREQ(m_pRandomMapResult->m_aMap, "");
@@ -765,7 +768,8 @@ TEST_P(RandomMap, UnfinishedExists)
 TEST_P(RandomMap, UnfinishedSizeExists)
 {
 	InsertMap("Short Map", "Mapper", "Novice", 1, 1, "S");
-	str_copy(m_RandomMapRequest.m_aSize, "S");
+	str_copy(m_RandomMapRequest.m_aaSizes[0], "S");
+	m_RandomMapRequest.m_NumSizes = 1;
 	ASSERT_TRUE(CScoreWorker::RandomUnfinishedMap(m_pConn, &m_RandomMapRequest, m_aError, sizeof(m_aError))) << m_aError;
 	EXPECT_EQ(m_pRandomMapResult->m_ClientId, 0);
 	EXPECT_STREQ(m_pRandomMapResult->m_aMap, "Short Map");

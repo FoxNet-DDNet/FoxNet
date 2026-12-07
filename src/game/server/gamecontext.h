@@ -1032,6 +1032,11 @@ private:
 	static void ConMainMap(IConsole::IResult *pResult, void *pUserData);
 	bool RandomMapVote();
 
+	static void ConAddRandomMapSize(IConsole::IResult *pResult, void *pUserData);
+	static void ConRemoveRandomMapSize(IConsole::IResult *pResult, void *pUserData);
+	static void ConClearRandomMapSizes(IConsole::IResult *pResult, void *pUserData);
+	static void ConListRandomMapSizes(IConsole::IResult *pResult, void *pUserData);
+
 	static void ConRandomPlayerSpread(IConsole::IResult *pResult, void *pUserData);
 	static void ConPracticeToggleUfo(IConsole::IResult *pResult, void *pUserData);
 
@@ -1070,6 +1075,8 @@ public:
 	} m_MapInfoCache;
 
 	bool m_InitRandomMap = false;
+	// ordered smallest to largest, used for size ranges in random map votes
+	std::vector<std::string> m_vRandomMapSizes;
 
 	CAccountSession m_aAccounts[MAX_CLIENTS];
 	bool m_IsMapReload = false;
