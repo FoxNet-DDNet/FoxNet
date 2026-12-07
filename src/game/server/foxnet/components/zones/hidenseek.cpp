@@ -748,6 +748,7 @@ void CHideAndSeekZone::EndGame(EWinState WinState)
 					pPlayer->GiveXP(5 * b, "", false);
 				}
 				Data.m_NumWins++;
+				GameServer()->m_Quests.AddProgress(ClientId, EQuestType::HIDESEEK_WINS);
 			}
 		}
 		else
@@ -765,6 +766,7 @@ void CHideAndSeekZone::EndGame(EWinState WinState)
 						pPlayer->GiveXP(5 + Data.m_NumKills * 7, "", false);
 				}
 				Data.m_NumWins++;
+				GameServer()->m_Quests.AddProgress(ClientId, EQuestType::HIDESEEK_WINS);
 			}
 		}
 

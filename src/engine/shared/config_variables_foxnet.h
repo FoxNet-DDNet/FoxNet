@@ -52,6 +52,14 @@ MACRO_CONFIG_INT64(SvDailyRewardXp, sv_daily_reward_xp, 10, 0, 92233720368547758
 MACRO_CONFIG_INT64(SvDailyRewardXpStep, sv_daily_reward_xp_step, 2, 0, 9223372036854775807, CFGFLAG_SERVER, "Extra XP per streak day past the first")
 // Streak days 7, 30, 100 and 365 also roll random items, see CAccounts::SendDailyRewardMail
 
+// Daily quests, reset with sv_daily_reward_reset_hour
+MACRO_CONFIG_INT(SvDailyQuests, sv_daily_quests, 1, 0, 1, CFGFLAG_SERVER, "Hand out three daily quests, the same for every player")
+MACRO_CONFIG_STR(SvDailyQuestsSalt, sv_daily_quests_salt, 64, "", CFGFLAG_SERVER | CFGFLAG_NONTEEHISTORIC, "Secret mixed into the daily quest roll, must match on every server sharing the database")
+// These change the roll too, keep them the same on every server sharing the database
+MACRO_CONFIG_INT(SvDailyQuestsRoulette, sv_daily_quests_roulette, 0, 0, 1, CFGFLAG_SERVER, "Allow daily quests for winning at roulette")
+MACRO_CONFIG_INT(SvDailyQuestsMoneyWheel, sv_daily_quests_money_wheel, 0, 0, 1, CFGFLAG_SERVER, "Allow daily quests for winning at the money wheel")
+MACRO_CONFIG_INT(SvDailyQuestsHideSeek, sv_daily_quests_hide_seek, 0, 0, 1, CFGFLAG_SERVER, "Allow daily quests for winning hide and seek rounds")
+
 // Advent calendar, ranges per day live in g_aAdventDays
 MACRO_CONFIG_INT(SvAdventCalendar, sv_advent_calendar, 1, 0, 1, CFGFLAG_SERVER, "Offer one advent calendar reward per day in December")
 MACRO_CONFIG_INT(SvAdventCalendarDays, sv_advent_calendar_days, 24, 1, 24, CFGFLAG_SERVER, "Number of December days the calendar covers")

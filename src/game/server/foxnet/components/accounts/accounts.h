@@ -43,6 +43,8 @@ constexpr const char *ADVENT_TIMER_KEY_PREFIX = "advent_";
 // bitmask in an INTEGER column, which is 32 bit signed on MySQL.
 constexpr int ADVENT_MAX_DAYS = 24;
 
+constexpr int NUM_DAILY_QUESTS = 3;
+
 // Hardcoded reward range for one December day. What a player actually gets is
 // rolled out of these per account, so no two players get the same.
 class CAdventDay
@@ -241,6 +243,14 @@ public:
 	bool m_AdventFetchPending = false;
 	bool m_AdventClaimPending = false;
 
+	// Daily quest progress, see CQuests. m_QuestPeriod is -1 until loaded.
+	int64_t m_QuestPeriod = -1;
+	bool m_QuestLoadPending = false;
+	int64_t m_aQuestProgress[NUM_DAILY_QUESTS] = {};
+	int64_t m_aQuestSaved[NUM_DAILY_QUESTS] = {};
+	bool m_aQuestClaimed[NUM_DAILY_QUESTS] = {};
+	bool m_aQuestClaimPending[NUM_DAILY_QUESTS] = {};
+
 	CAccConfigs m_Configs;
 };
 
@@ -350,6 +360,9 @@ public:
 	// Re-reads balances from the write database, so changes made straight in the
 	// database show up without a relog
 	void RefreshMoney();
+
+	// Day index shifted so it rolls over at sv_daily_reward_reset_hour
+	static int64_t DailyPeriod(int64_t Now);
 
 	// Claims today's login streak day and mails the reward if it was not claimed yet
 	void ClaimDailyReward(int ClientId);

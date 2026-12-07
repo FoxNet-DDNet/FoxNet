@@ -401,6 +401,8 @@ bool CMysqlConnection::ConnectImpl()
 		char aCreateMailbox[1024];
 		char aCreateAccountConfig[1024];
 		char aCreateAccountTimers[1024];
+		char aCreateAccountQuests[1024];
+		char aCreateAccountQuestStats[1024];
 		char aCreateMoneyLog[1024];
 		// FoxNet>
 		FormatCreateRace(aCreateRace, sizeof(aCreateRace), /* Backup */ false);
@@ -416,6 +418,8 @@ bool CMysqlConnection::ConnectImpl()
 		FormatCreateAccountMailbox(aCreateMailbox, sizeof(aCreateMailbox));
 		FormatCreateAccountConfig(aCreateAccountConfig, sizeof(aCreateAccountConfig));
 		FormatCreateAccountTimers(aCreateAccountTimers, sizeof(aCreateAccountTimers));
+		FormatCreateAccountQuests(aCreateAccountQuests, sizeof(aCreateAccountQuests));
+		FormatCreateAccountQuestStats(aCreateAccountQuestStats, sizeof(aCreateAccountQuestStats));
 		FormatCreateMoneyLog(aCreateMoneyLog, sizeof(aCreateMoneyLog));
 		// FoxNet>
 
@@ -432,6 +436,8 @@ bool CMysqlConnection::ConnectImpl()
 			!PrepareAndExecuteStatement(aCreateMailbox) ||
 			!PrepareAndExecuteStatement(aCreateAccountConfig) ||
 			!PrepareAndExecuteStatement(aCreateAccountTimers) ||
+			!PrepareAndExecuteStatement(aCreateAccountQuests) ||
+			!PrepareAndExecuteStatement(aCreateAccountQuestStats) ||
 			!PrepareAndExecuteStatement(aCreateMoneyLog)
 			// FoxNet>
 		)

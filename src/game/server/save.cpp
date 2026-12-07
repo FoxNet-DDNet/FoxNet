@@ -707,6 +707,7 @@ bool CSaveTeam::Load(CGameContext *pGameServer, int Team, bool KeepCurrentWeakSt
 			{
 				CCharacter *pChr = MatchCharacter(pGameServer, m_pSavedTees[i].GetClientId(), i, KeepCurrentWeakStrong);
 				ContainsInvalidPlayer |= !m_pSavedTees[i].Load(pChr, Team);
+				pGameServer->m_Quests.InvalidateRun(ClientId); // FoxNet
 			}
 		}
 	}

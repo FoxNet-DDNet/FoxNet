@@ -7,6 +7,7 @@
 #include "foxnet/components/accounts/accounts.h"
 #include "foxnet/components/scripting/scripting.h"
 #include "foxnet/components/powerup.h"
+#include "foxnet/components/quests.h"
 #include "foxnet/components/votemenu.h"
 #include "foxnet/components/zones/zonemanager.h"
 #include "foxnet/persistent_data.h"
@@ -856,6 +857,7 @@ public:
 	CShop m_Shop;
 	CPowerUps m_PowerUps;
 	CZoneManager m_ZoneManager;
+	CQuests m_Quests;
 
 	int GetMapIndexByType(EMapType MapType) const;
 	int GetMapIndexByMapName(const char *pMapName) const;

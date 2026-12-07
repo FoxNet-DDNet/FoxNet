@@ -1072,6 +1072,10 @@ bool CAccountsWorker::DeleteAccount(IDbConnection *pSql, const ISqlData *pData, 
 		return false;
 	if(!DeleteRowsByUsername(pSql, "foxnet_account_timers", pReq->m_aUsername, &NumDeleted, pError, ErrorSize))
 		return false;
+	if(!DeleteRowsByUsername(pSql, "foxnet_account_quests", pReq->m_aUsername, &NumDeleted, pError, ErrorSize))
+		return false;
+	if(!DeleteRowsByUsername(pSql, "foxnet_account_quest_stats", pReq->m_aUsername, &NumDeleted, pError, ErrorSize))
+		return false;
 	if(!DeleteRowsByUsername(pSql, "foxnet_account_config", pReq->m_aUsername, &NumDeleted, pError, ErrorSize))
 		return false;
 	if(!DeleteRowsByUsername(pSql, "foxnet_account_inventory", pReq->m_aUsername, &NumDeleted, pError, ErrorSize))

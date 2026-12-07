@@ -1,0 +1,177 @@
+#ifndef GAME_SERVER_FOXNET_COMPONENTS_QUESTS_H
+#define GAME_SERVER_FOXNET_COMPONENTS_QUESTS_H
+
+#include <base/vmath.h>
+
+#include <engine/console.h>
+#include <engine/shared/protocol.h>
+
+#include <game/server/foxnet/component.h>
+#include <game/server/foxnet/components/accounts/accounts.h>
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+struct ISqlResult;
+
+enum class EQuestType
+{
+	PLAYTIME,
+	POWERUPS,
+	FINISH,
+	FINISH_NEW,
+	FINISH_FREEZES,
+	FINISH_NO_GROUND,
+	FINISH_SOLO_TEAM,
+	TRAVEL,
+	FINISH_NO_WEAPONS,
+	CASINO_WINS,
+	HIDESEEK_WINS,
+	NUM_TYPES
+};
+
+enum class ECasinoGame
+{
+	ROULETTE,
+	MONEY_WHEEL,
+	NUM_GAMES
+};
+
+enum EQuestDifficulty
+{
+	QUEST_EASY,
+	QUEST_MEDIUM,
+	QUEST_HARD,
+	NUM_QUEST_DIFFICULTIES
+};
+
+class CQuest
+{
+public:
+	EQuestType m_Type = EQuestType::NUM_TYPES;
+	int m_Difficulty = QUEST_EASY;
+	int64_t m_Target = 0;
+	int64_t m_Param = 0;
+	// Index into the map difficulty list, -1 for any map
+	int m_MapDifficulty = -1;
+	int64_t m_Money = 0;
+	int64_t m_Xp = 0;
+	// Identifies the quest in the database, so progress never carries over to a different one
+	int64_t m_Key = 0;
+
+	bool Valid() const { return m_Type != EQuestType::NUM_TYPES; }
+};
+
+class CQuestMapDifficulty
+{
+public:
+	std::string m_Name;
+	// Each tier adds QUEST_TIER_BONUS percent to the money and XP of a quest asking for it
+	int m_Tier = 0;
+};
+
+class CQuests : public CServerComponent
+{
+	class CPending
+	{
+	public:
+		std::shared_ptr<ISqlResult> m_pRes;
+		std::function<void(ISqlResult &)> m_Callback;
+	};
+	std::vector<CPending> m_vPending;
+
+	// One race attempt, from the start line to the finish
+	class CRun
+	{
+	public:
+		bool m_Active = false;
+		int m_Freezes = 0;
+		// Tick the current freeze began, -1 once it counted or was excused
+		int m_PendingFreezeTick = -1;
+		bool m_WasFrozen = false;
+		bool m_LeftGround = false;
+		bool m_TouchedGround = false;
+		bool m_SoloAtStart = false;
+		bool m_HadWeapon = false;
+	};
+
+	enum class EFinishedMap
+	{
+		UNKNOWN,
+		PENDING,
+		NO,
+		YES,
+	};
+
+	int64_t m_Period = -1;
+	int m_Generation = 0;
+	bool m_RerollPending = false;
+	CQuest m_aQuests[NUM_DAILY_QUESTS];
+	std::vector<CQuestMapDifficulty> m_vMapDifficulties;
+	int m_aNextDbTick[MAX_CLIENTS] = {};
+	CRun m_aRuns[MAX_CLIENTS];
+	EFinishedMap m_aFinishedMap[MAX_CLIENTS] = {};
+	bool m_aHasLastPos[MAX_CLIENTS] = {};
+	vec2 m_aLastPos[MAX_CLIENTS];
+	float m_aTravelled[MAX_CLIENTS] = {};
+	bool m_aNoWeaponPickup[MAX_CLIENTS] = {};
+
+	static void ConQuests(IConsole::IResult *pResult, void *pUserData);
+	static void ConAddDifficulty(IConsole::IResult *pResult, void *pUserData);
+	static void ConClearDifficulties(IConsole::IResult *pResult, void *pUserData);
+	static void ConWeaponPickup(IConsole::IResult *pResult, void *pUserData);
+
+	void Roll(int64_t Period);
+	void ResetSession(int ClientId);
+	void Load(int ClientId);
+	void LoadFinishedMap(int ClientId);
+	void Claim(int ClientId, int Slot);
+	void SendRewardMail(const char *pUsername, const CQuest &Quest);
+	bool SameSession(int ClientId, const CPlayer *pExpectedPlayer, const char *pUsername) const;
+	void RunPending();
+	// Waits for in-flight results and runs their callbacks
+	void SettlePending(int TimeoutSeconds);
+	void FillKeys(int64_t *pKeys) const;
+	void AddSlotProgress(int ClientId, int Slot, int64_t Amount);
+	void TrackTravel();
+
+public:
+	const CQuest &Quest(int Slot) const { return m_aQuests[Slot]; }
+	int64_t Period() const { return m_Period; }
+	int64_t SecondsUntilReset() const;
+	static const char *DifficultyName(int Difficulty);
+	void FormatQuest(const CQuest &Quest, char *pBuf, int Size) const;
+
+	// Kept across map reloads by CGameContext::Clear, the component itself is rebuilt
+	std::vector<CQuestMapDifficulty> &MapDifficulties() { return m_vMapDifficulties; }
+
+	void AddProgress(int ClientId, EQuestType Type, int64_t Amount = 1);
+	void OnLogin(int ClientId);
+	// Writes progress that changed since the last save
+	void SaveProgress(int ClientId, bool WaitForCompletion = false);
+	// The component is rebuilt on map change, so in-flight results are settled first
+	void OnPreReload();
+
+	void OnRaceStart(int ClientId);
+	void OnRaceFinish(int ClientId);
+	void InvalidateRun(int ClientId);
+	// A freeze undone by an unfreeze tile within a second was part of the map
+	void OnUnfreezeTile(int ClientId);
+
+	bool NoWeaponPickup(int ClientId) const { return ClientId >= 0 && ClientId < MAX_CLIENTS && m_aNoWeaponPickup[ClientId]; }
+	// Called once a drop leaves the character without any weapon
+	void OnAllWeaponsDropped(int ClientId);
+	void OnCharacterSpawned(CCharacter *pChr);
+	void OnCasinoWin(int ClientId, ECasinoGame Game);
+
+	void OnConsoleInit() override;
+	void OnTick() override;
+	void OnPostTick() override;
+	void OnCharacterDie(int ClientId, int Killer, int Weapon, bool SendKillMsg) override;
+	void OnClientDrop(int ClientId, const char *pReason) override;
+};
+
+#endif // GAME_SERVER_FOXNET_COMPONENTS_QUESTS_H

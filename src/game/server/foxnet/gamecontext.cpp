@@ -149,6 +149,7 @@ void CGameContext::OnFoxNetConsoleInit()
 							    &m_VoteMenu,
 							    &m_AccountManager,
 							    &m_Shop,
+							    &m_Quests,
 						    });
 
 	for(auto &pComponent : m_vpComponents)
@@ -1103,6 +1104,8 @@ void CGameContext::OnPreReload()
 		m_apPersistentData[i] = new CSavePlayerData();
 		m_apPersistentData[i]->Save(pPlayer);
 	}
+
+	m_Quests.OnPreReload();
 }
 
 bool CGameContext::IsWeekend() const

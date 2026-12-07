@@ -636,6 +636,8 @@ bool CPickupDrop::CollectItem()
 			continue;
 		if(pClosest[i]->Core()->m_aWeapons[m_Type].m_Got)
 			continue;
+		if(pClosest[i]->GetPlayer() && GameServer()->m_Quests.NoWeaponPickup(pClosest[i]->GetPlayer()->GetCid()))
+			continue;
 
 		pClosest[i]->GiveWeapon(m_Type);
 		pClosest[i]->SetActiveWeapon(m_Type);

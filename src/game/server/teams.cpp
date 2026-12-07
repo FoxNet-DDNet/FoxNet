@@ -123,6 +123,7 @@ void CGameTeams::OnCharacterStart(int ClientId)
 		m_aTeeStarted[ClientId] = true;
 		pStartingChar->m_DDRaceState = ERaceState::STARTED;
 		pStartingChar->m_StartTime = Tick;
+		GameServer()->m_Quests.OnRaceStart(ClientId); // FoxNet
 		if(g_Config.m_DcRecordsWebhookUrl[0] && NewAttempt)
 			Server()->StartRecord(ClientId);
 		return;
@@ -199,6 +200,7 @@ void CGameTeams::OnCharacterStart(int ClientId)
 				{
 					SetDDRaceState(pPlayer, ERaceState::STARTED);
 					SetStartTime(pPlayer, Tick);
+					GameServer()->m_Quests.OnRaceStart(i); // FoxNet
 					if(g_Config.m_DcRecordsWebhookUrl[0])
 						Server()->StartRecord(i);
 
@@ -1006,6 +1008,7 @@ void CGameTeams::OnFinish(CPlayer *pPlayer, int TimeTicks, const char *pTimestam
 	}
 
 	// <FoxNet
+	GameServer()->m_Quests.OnRaceFinish(ClientId);
 	if(pPlayer->Acc()->m_LoggedIn && g_Config.m_SvAccounts)
 	{
 		int64_t XP = 0;
@@ -1149,6 +1152,10 @@ void CGameTeams::SwapTeamCharacters(CPlayer *pPrimaryPlayer, CPlayer *pTargetPla
 
 	PrimarySavedTee.Load(pTargetPlayer->GetCharacter());
 	SecondarySavedTee.Load(pPrimaryPlayer->GetCharacter());
+	// <FoxNet
+	GameServer()->m_Quests.InvalidateRun(pPrimaryPlayer->GetCid());
+	GameServer()->m_Quests.InvalidateRun(pTargetPlayer->GetCid());
+	// FoxNet>
 
 	if(Team >= 1 && !m_aTeamFlock[Team])
 	{

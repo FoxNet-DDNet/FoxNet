@@ -88,6 +88,7 @@ void CPlayer::FoxNetTick()
 		if(!IsAfk() && (Server()->Tick() - Acc()->m_LoginTick) % (Server()->TickSpeed() * 60) == 0 && Acc()->m_LoginTick != Server()->Tick())
 		{
 			GivePlaytime(1);
+			GameServer()->m_Quests.AddProgress(GetCid(), EQuestType::PLAYTIME);
 			int XP = 1;
 			GiveXP(XP, "");
 		}

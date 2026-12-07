@@ -949,6 +949,7 @@ void CAccounts::OnLogin(int ClientId, CAccResult &Res, const char *pSuccessMessa
 		}
 
 		ClaimDailyReward(ClientId);
+		GameServer()->m_Quests.OnLogin(ClientId);
 	});
 }
 
@@ -961,6 +962,7 @@ bool CAccounts::Logout(int ClientId, bool WaitForCompletion)
 		if(CPlayer *pPlayer = GameServer()->m_apPlayers[ClientId])
 			GameServer()->m_ZoneManager.OnClientReset(ClientId, pPlayer->MultiMapIdx());
 
+		GameServer()->m_Quests.SaveProgress(ClientId, WaitForCompletion);
 		OnLogout(ClientId, GameServer()->m_aAccounts[ClientId], WaitForCompletion);
 		GameServer()->OnLogout(ClientId);
 		GameServer()->m_aAccounts[ClientId] = CAccountSession();
@@ -1871,8 +1873,7 @@ void CAccounts::AppendRewardItem(const CRewardItem &Item, char *pCmd, int CmdSiz
 	str_append(pCmdName, aPart, CmdNameSize);
 }
 
-// Day index the streak is counted in, shifted so the reset lands on the configured UTC hour
-static int64_t DailyRewardPeriod(int64_t Now)
+int64_t CAccounts::DailyPeriod(int64_t Now)
 {
 	return (Now - (int64_t)g_Config.m_SvDailyRewardResetHour * 3600) / 86400;
 }
@@ -1890,7 +1891,7 @@ void CAccounts::ClaimDailyReward(int ClientId)
 	auto pRes = std::make_shared<CAccDailyRewardResult>();
 	auto pReq = std::make_unique<CAccClaimDailyReward>(pRes);
 	str_copy(pReq->m_aUsername, Acc.m_aUsername, sizeof(pReq->m_aUsername));
-	pReq->m_Period = DailyRewardPeriod(Now);
+	pReq->m_Period = DailyPeriod(Now);
 	pReq->m_Now = Now;
 
 	// The mail is addressed to the account, so it survives the player leaving

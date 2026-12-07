@@ -192,6 +192,14 @@ bool CSqliteConnection::ConnectImpl(char *pError, int ErrorSize)
 		if(!Execute(aBuf, pError, ErrorSize))
 			return false;
 
+		FormatCreateAccountQuests(aBuf, sizeof(aBuf));
+		if(!Execute(aBuf, pError, ErrorSize))
+			return false;
+
+		FormatCreateAccountQuestStats(aBuf, sizeof(aBuf));
+		if(!Execute(aBuf, pError, ErrorSize))
+			return false;
+
 		FormatCreateMoneyLog(aBuf, sizeof(aBuf));
 		if(!Execute(aBuf, pError, ErrorSize))
 			return false;

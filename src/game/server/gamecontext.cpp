@@ -231,6 +231,7 @@ void CGameContext::Clear()
 		pComponent->OnMapUnload(DefaultMapIndex);
 	std::deque<std::unique_ptr<CMultiMaps>> vMultiMaps = std::move(m_vMultiMaps);
 	CShop Shop = m_Shop;
+	std::vector<CQuestMapDifficulty> vQuestMapDifficulties = m_Quests.MapDifficulties();
 	bool InitedRandMap = m_InitRandomMap;
 	CBoostData BoostData = m_BoostData;
 	std::vector<CServerComponent *> vComponents = m_vpComponents;
@@ -255,6 +256,7 @@ void CGameContext::Clear()
 	// <FoxNet
 	m_vMultiMaps = std::move(vMultiMaps);
 	m_Shop = Shop;
+	m_Quests.MapDifficulties() = std::move(vQuestMapDifficulties);
 	m_InitRandomMap = InitedRandMap;
 	m_vpComponents = std::move(vComponents);
 	m_BoostData = BoostData;

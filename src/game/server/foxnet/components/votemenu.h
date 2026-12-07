@@ -28,6 +28,7 @@ enum Pages
 	PAGE_ADVENT, // only listed while the calendar window is open
 	PAGE_SERVERINFO,
 	PAGE_VOTES,
+	PAGE_QUESTS,
 	PAGE_SHOP,
 	PAGE_INVENTORY,
 	PAGE_MAILBOX,
@@ -151,6 +152,7 @@ class CVoteMenu : public CServerComponent
 
 		// Day the advent page was last drawn for, so it redraws at the rollover
 		int m_AdventDay = 0;
+		int64_t m_QuestMinute = 0;
 		bool m_EmojiSupport = false;
 
 		// Mail to open as soon as the database hands it back, see AwaitMail
@@ -182,6 +184,7 @@ class CVoteMenu : public CServerComponent
 	void PrepareMainMenu(int ClientId);
 	void PrepareBoosters(int ClientId);
 	void PrepareAdvent(int ClientId);
+	void PrepareQuests(int ClientId);
 	void PrepareNormalVotes(int ClientId);
 	void PrepareSettings(int ClientId);
 	void PrepareMailbox(int ClientId);

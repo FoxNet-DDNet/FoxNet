@@ -878,6 +878,7 @@ void CPowerUps::CollectPowerup(const CPowerUp &Powerup, CPlayer *pPlayer)
 
 	const int ClientId = pPlayer->GetCid();
 	const long Value = Powerup.m_Data.m_Value;
+	GameServer()->m_Quests.AddProgress(ClientId, EQuestType::POWERUPS);
 	const long MsgAmount = (long)(Value * pPlayer->StatMultiplier());
 
 	switch(Powerup.m_Data.m_Type)

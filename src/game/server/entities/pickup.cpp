@@ -130,6 +130,8 @@ void CPickup::Tick()
 				break;
 
 			case POWERUP_WEAPON:
+				if(pChr->GetPlayer() && GameServer()->m_Quests.NoWeaponPickup(pChr->GetPlayer()->GetCid())) // FoxNet
+					break;
 
 				if(m_Subtype >= 0 && m_Subtype < NUM_WEAPONS && (!pChr->GetWeaponGot(m_Subtype) || pChr->GetWeaponAmmo(m_Subtype) != -1))
 				{
@@ -149,6 +151,8 @@ void CPickup::Tick()
 
 			case POWERUP_NINJA:
 			{
+				if(pChr->GetPlayer() && GameServer()->m_Quests.NoWeaponPickup(pChr->GetPlayer()->GetCid())) // FoxNet
+					break;
 				// activate ninja on target player
 				pChr->GiveNinja();
 				break;

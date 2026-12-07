@@ -296,4 +296,32 @@ void IDbConnection::FormatCreateAccountTimers(char *aBuf, unsigned int BufferSiz
 		")",
 		BinaryCollate(), BinaryCollate(), Int64Type(), Int64Type(), Int64Type());
 }
+
+void IDbConnection::FormatCreateAccountQuests(char *aBuf, unsigned int BufferSize) const
+{
+	str_format(aBuf, BufferSize,
+		"CREATE TABLE IF NOT EXISTS foxnet_account_quests ("
+		"  Username VARCHAR(32) COLLATE %s NOT NULL,"
+		"  Slot INTEGER NOT NULL,"
+		"  Period %s NOT NULL DEFAULT -1,"
+		"  QuestKey %s NOT NULL DEFAULT 0,"
+		"  Progress %s NOT NULL DEFAULT 0,"
+		"  Claimed INTEGER NOT NULL DEFAULT 0,"
+		"  UpdatedAt %s NOT NULL DEFAULT 0,"
+		"  PRIMARY KEY (Username, Slot)"
+		")",
+		BinaryCollate(), Int64Type(), Int64Type(), Int64Type(), Int64Type());
+}
+
+void IDbConnection::FormatCreateAccountQuestStats(char *aBuf, unsigned int BufferSize) const
+{
+	str_format(aBuf, BufferSize,
+		"CREATE TABLE IF NOT EXISTS foxnet_account_quest_stats ("
+		"  Username VARCHAR(32) COLLATE %s NOT NULL,"
+		"  QuestType VARCHAR(32) COLLATE %s NOT NULL,"
+		"  Completed %s NOT NULL DEFAULT 0,"
+		"  PRIMARY KEY (Username, QuestType)"
+		")",
+		BinaryCollate(), BinaryCollate(), Int64Type());
+}
 // FoxNet>

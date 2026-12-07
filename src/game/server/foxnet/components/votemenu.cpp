@@ -195,6 +195,7 @@ void CVoteMenu::OnConsoleInit()
 
 	str_copy(m_aPages[PAGE_BOOSTERS], ConvertToSmallCaps("Boosters"));
 	str_copy(m_aPages[PAGE_ADVENT], ConvertToSmallCaps("Advent Calendar"));
+	str_copy(m_aPages[PAGE_QUESTS], ConvertToSmallCaps("Daily Quests"));
 	str_copy(m_aPages[PAGE_SERVERINFO], ConvertToSmallCaps("Info"));
 	str_copy(m_aPages[PAGE_VOTES], ConvertToSmallCaps("Votes"));
 	str_copy(m_aPages[PAGE_SETTINGS], ConvertToSmallCaps("Settings"));
@@ -930,6 +931,26 @@ void CVoteMenu::UpdatePages(int ClientId)
 			Changes = true;
 		}
 	}
+	if(Page == PAGE_MAIN)
+	{
+		if(pAcc->m_QuestPeriod != OldAcc.m_QuestPeriod || memcmp(pAcc->m_aQuestClaimed, OldAcc.m_aQuestClaimed, sizeof(pAcc->m_aQuestClaimed)) != 0)
+			Changes = true;
+	}
+	// Travel moves progress nearly every tick, so this only looks once per second
+	if(Page == PAGE_QUESTS && Server()->Tick() % Server()->TickSpeed() == 0)
+	{
+		if(pAcc->m_QuestPeriod != OldAcc.m_QuestPeriod ||
+			memcmp(pAcc->m_aQuestProgress, OldAcc.m_aQuestProgress, sizeof(pAcc->m_aQuestProgress)) != 0 ||
+			memcmp(pAcc->m_aQuestClaimed, OldAcc.m_aQuestClaimed, sizeof(pAcc->m_aQuestClaimed)) != 0)
+			Changes = true;
+
+		const int64_t Minute = time(0) / 60;
+		if(Minute != m_aClientData[ClientId].m_QuestMinute)
+		{
+			m_aClientData[ClientId].m_QuestMinute = Minute;
+			Changes = true;
+		}
+	}
 	if(Page == PAGE_INVENTORY || Page == PAGE_ADMIN)
 	{
 		if(pAcc->m_Inventory.m_Map != OldAcc.m_Inventory.m_Map)
@@ -982,6 +1003,9 @@ bool CVoteMenu::IsPageAllowed(int ClientId, int Page) const
 	if(Page == PAGE_ADVENT)
 		return pAcc->m_LoggedIn && CAccounts::AdventWindow(nullptr, nullptr);
 
+	if(Page == PAGE_QUESTS)
+		return pAcc->m_LoggedIn && g_Config.m_SvDailyQuests && GameServer()->m_Quests.Period() >= 0;
+
 	return false;
 }
 
@@ -1018,6 +1042,7 @@ void CVoteMenu::PrepareVoteOptions(int ClientId)
 	case PAGE_MAIN: PrepareMainMenu(ClientId); break;
 	case PAGE_BOOSTERS: PrepareBoosters(ClientId); break;
 	case PAGE_ADVENT: PrepareAdvent(ClientId); break;
+	case PAGE_QUESTS: PrepareQuests(ClientId); break;
 	case PAGE_VOTES: PrepareNormalVotes(ClientId); break;
 	case PAGE_SETTINGS: PrepareSettings(ClientId); break;
 	case PAGE_MAILBOX: PrepareMailbox(ClientId); break;
@@ -1259,6 +1284,20 @@ void CVoteMenu::PrepareMainMenu(int ClientId)
 			}
 		}
 
+		if(i == PAGE_QUESTS && pAcc->m_QuestPeriod == GameServer()->m_Quests.Period())
+		{
+			int Total = 0;
+			int Done = 0;
+			for(int Slot = 0; Slot < NUM_DAILY_QUESTS; Slot++)
+			{
+				if(!GameServer()->m_Quests.Quest(Slot).Valid())
+					continue;
+				Total++;
+				Done += pAcc->m_aQuestClaimed[Slot];
+			}
+			PageName += " [" + std::to_string(Done) + "/" + std::to_string(Total) + "]";
+		}
+
 		AddVoteText(PageName.c_str(), EPrefix::SMALL_GREATER_THAN);
 	}
 }
@@ -1439,6 +1478,68 @@ void CVoteMenu::PrepareAdvent(int ClientId)
 	}
 }
 
+void CVoteMenu::PrepareQuests(int ClientId)
+{
+	if(ClientId < 0 || ClientId >= MAX_CLIENTS)
+		return;
+
+	const CAccountSession *pAcc = &GameServer()->m_aAccounts[ClientId];
+	const CQuests &Quests = GameServer()->m_Quests;
+	const bool Tracked = pAcc->m_QuestPeriod == Quests.Period();
+
+	int Total = 0;
+	int Done = 0;
+	for(int Slot = 0; Slot < NUM_DAILY_QUESTS; Slot++)
+	{
+		if(!Quests.Quest(Slot).Valid())
+			continue;
+		Total++;
+		Done += pAcc->m_aQuestClaimed[Slot];
+	}
+
+	const int64_t Left = Quests.SecondsUntilReset();
+	char aBuf[VOTE_DESC_LENGTH];
+	AddVoteText(ConvertToSmallCaps("╭──────  Daily Quests"));
+	str_format(aBuf, sizeof(aBuf), "│ New quests in %" PRId64 "h %" PRId64 "m", Left / 3600, (Left / 60) % 60);
+	AddVoteText(aBuf);
+	if(Tracked)
+	{
+		str_format(aBuf, sizeof(aBuf), "│ Completed: %d/%d", Done, Total);
+		AddVoteText(aBuf);
+	}
+	AddVoteText("╰────────────────────");
+
+	for(int Slot = 0; Slot < NUM_DAILY_QUESTS; Slot++)
+	{
+		const CQuest &Quest = Quests.Quest(Slot);
+		if(!Quest.Valid())
+			continue;
+
+		AddVoteSeparator();
+		const bool Claimed = Tracked && pAcc->m_aQuestClaimed[Slot];
+		str_format(aBuf, sizeof(aBuf), "%s[%s] %" PRId64 "%s, %" PRId64 " XP", Claimed ? "✔ " : "",
+			CQuests::DifficultyName(Quest.m_Difficulty), Quest.m_Money, g_Config.m_SvCurrencyName, Quest.m_Xp);
+		AddVoteText(aBuf);
+
+		char aQuest[128];
+		Quests.FormatQuest(Quest, aQuest, sizeof(aQuest));
+		StrNewlineExceedLength(aQuest, MAX_VOTE_LENGTH);
+		for(const char *pLine : StrSplit(aQuest, '\n'))
+		{
+			AddVoteText(pLine, EPrefix::LONG_LINE);
+			free((void *)pLine);
+		}
+
+		if(!Tracked)
+			str_copy(aBuf, "╰ Loading progress...");
+		else if(Claimed)
+			str_copy(aBuf, "╰ Done");
+		else
+			str_format(aBuf, sizeof(aBuf), "╰ Progress: %" PRId64 "/%" PRId64, std::min(pAcc->m_aQuestProgress[Slot], Quest.m_Target), Quest.m_Target);
+		AddVoteText(aBuf);
+	}
+}
+
 void CVoteMenu::PrepareNormalVotes(int ClientId)
 {
 	if(ClientId < 0 || ClientId >= MAX_CLIENTS)
@@ -1606,7 +1707,10 @@ void CVoteMenu::PrepareMailbox(int ClientId)
 		StrNewlineExceedLength(aUnescaped, MAX_VOTE_LENGTH);
 		std::vector<const char *> Lines = StrSplit(aUnescaped, '\n');
 		for(const auto &Line : Lines)
+		{
 			AddVoteText(Line);
+			free((void *)Line);
+		}
 
 		if(HasReward)
 		{
@@ -1618,7 +1722,10 @@ void CVoteMenu::PrepareMailbox(int ClientId)
 			Lines = StrSplit(aUnescaped, '\n');
 
 			for(const auto &Line : Lines)
+			{
 				AddVoteText(Line);
+				free((void *)Line);
+			}
 		}
 	}
 }
@@ -1813,7 +1920,10 @@ void CVoteMenu::PrepareShop(int ClientId)
 		UnescapeNewlines(aUnescaped);
 		std::vector<const char *> Lines = StrSplit(aUnescaped, '\n');
 		for(const auto &Line : Lines)
+		{
 			AddVoteText(Line, EPrefix::LONG_LINE);
+			free((void *)Line);
+		}
 
 		AddVoteText(ConvertToSmallCaps("├────── Rarity"));
 		str_format(aBuf, sizeof(aBuf), "│ %s %s", RarityToName(pItem->m_Rarity), StarsString(pItem->m_Stars).c_str());
@@ -2086,7 +2196,10 @@ void CVoteMenu::PrepareServerInfo(int ClientId)
 					StrNewlineExceedLength(aUnescaped, MAX_VOTE_LENGTH);
 					std::vector<const char *> Lines = StrSplit(aUnescaped, '\n');
 					for(const auto &Line : Lines)
+					{
 						AddVoteText(Line, EPrefix::LONG_LINE);
+						free((void *)Line);
+					}
 					Printed = true;
 				}
 			}

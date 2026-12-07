@@ -157,6 +157,7 @@ bool CCharacter::Spawn(CPlayer *pPlayer, vec2 Pos)
 	m_Alive = true;
 
 	GameServer()->m_pController->OnCharacterSpawn(this);
+	GameServer()->m_Quests.OnCharacterSpawned(this); // FoxNet
 
 	DDRaceInit();
 
@@ -2165,7 +2166,10 @@ void CCharacter::HandleTiles(int Index)
 		Freeze();
 	}
 	else if(((m_TileIndex == TILE_UNFREEZE) || (m_TileFIndex == TILE_UNFREEZE)) && !m_Core.m_DeepFrozen)
-		Unfreeze();
+	{
+		if(Unfreeze())
+			GameServer()->m_Quests.OnUnfreezeTile(GetPlayer()->GetCid()); // FoxNet
+	}
 
 	// deep freeze
 	if(((m_TileIndex == TILE_DFREEZE) || (m_TileFIndex == TILE_DFREEZE)) && !m_Core.m_Super && !m_Core.m_Invincible && !m_Core.m_DeepFrozen)
@@ -3718,6 +3722,9 @@ void CCharacter::DropWeapon(int Type, vec2 Dir, bool Death)
 		else
 			SetActiveWeapon(WEAPON_NONE);
 	}
+
+	if(!Death)
+		GameServer()->m_Quests.OnAllWeaponsDropped(GetPlayer()->GetCid()); // FoxNet
 }
 
 bool CCharacter::HasLineOfSight(vec2 Pos)
