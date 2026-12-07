@@ -179,14 +179,13 @@ void CGameTeams::OnCharacterStart(int ClientId)
 
 		int NumPlayers = TeamSize(m_Core.Team(ClientId));
 
-		char aBuf[512];
-		str_format(
-			aBuf,
-			sizeof(aBuf),
-			"Team %d started with %d player%s: ",
-			m_Core.Team(ClientId),
-			NumPlayers,
-			NumPlayers == 1 ? "" : "s");
+		// <FoxNet
+		if(NumPlayers <= 1)
+			return;
+
+		char aBuf[256];
+		str_format(aBuf,sizeof(aBuf),"Team %d started with %d player%s: ",m_Core.Team(ClientId), NumPlayers, NumPlayers == 1 ? "" : "s");
+		// FoxNet>
 
 		bool First = true;
 

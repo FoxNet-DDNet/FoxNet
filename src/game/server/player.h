@@ -693,6 +693,8 @@ public:
 
 	vec2 GetCursorPos(bool UseSpecPosIfPaused = false);
 
+	int64_t m_LastSoloTeamWarning = -1;
+
 private:
 	mutable int m_CachedShowOthers = -1;
 	mutable int m_ShowOthersCacheTick = -1;

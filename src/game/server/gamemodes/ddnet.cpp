@@ -77,9 +77,14 @@ void CGameControllerDDNet::HandleCharacterTiles(CCharacter *pChr, int MultiMapId
 		}
 		if(g_Config.m_SvTeam != SV_TEAM_FORCED_SOLO && Team != TEAM_FLOCK && Teams().IsValidTeamNumber(Team) && Teams().TeamSize(Team) < g_Config.m_SvMinTeamSize && !Teams().TeamFlock(Team))
 		{
-			char aBuf[128];
-			str_format(aBuf, sizeof(aBuf), "Your team has fewer than %d players, so your team rank won't count", g_Config.m_SvMinTeamSize);
-			GameServer()->SendStartWarning(ClientId, aBuf);
+			if(pPlayer && (pPlayer->m_LastSoloTeamWarning == -1 || pPlayer->m_LastSoloTeamWarning < Server()->Tick() - 120 * Server()->TickSpeed()))
+			{
+				char aBuf[128];
+				str_format(aBuf, sizeof(aBuf), "Your team has fewer than %d players, so your team rank won't count", g_Config.m_SvMinTeamSize);
+				GameServer()->SendStartWarning(ClientId, aBuf);
+
+				pPlayer->m_LastSoloTeamWarning = Server()->Tick(); // FoxNet
+			}
 		}
 		if(g_Config.m_SvResetPickups)
 		{
