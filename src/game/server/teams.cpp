@@ -180,9 +180,6 @@ void CGameTeams::OnCharacterStart(int ClientId)
 		int NumPlayers = TeamSize(m_Core.Team(ClientId));
 
 		// <FoxNet
-		if(NumPlayers <= 1)
-			return;
-
 		char aBuf[256];
 		str_format(aBuf,sizeof(aBuf),"Team %d started with %d player%s: ",m_Core.Team(ClientId), NumPlayers, NumPlayers == 1 ? "" : "s");
 		// FoxNet>
@@ -220,7 +217,8 @@ void CGameTeams::OnCharacterStart(int ClientId)
 				CPlayer *pPlayer = GetPlayer(i);
 				if(m_Core.Team(ClientId) == m_Core.Team(i) && pPlayer && (pPlayer->IsPlaying() || TeamLocked(m_Core.Team(ClientId))))
 				{
-					GameServer()->SendChatTarget(i, aBuf);
+					if(NumPlayers > 1) // FoxNet
+						GameServer()->SendChatTarget(i, aBuf);
 				}
 			}
 		}
