@@ -73,6 +73,16 @@ enum
 const constexpr int FreeCols = 5;
 const constexpr int FreeRows = 3;
 const constexpr int HomeCheckTicks = 5;
+// Hover box only searches for a new spot when its own is blocked, at most this often and this far out
+const constexpr int HomeSearchTicks = 25;
+const constexpr int HomeNudgeCells = 6;
+// Game boards also try each side nudged out up to this far, and take the one with the most clear cells
+const constexpr int BoardNudgeCells = 8;
+// Room for every spot the board can be tried at, in cells and in the tiles under them
+const constexpr int BoardRegionCells = 64;
+const constexpr int BoardRegionTiles = BoardRegionCells * (int)PixelSize / 32 + 2;
+// Never laid over the owner, who is about this wide
+const constexpr float BoardOwnerMargin = 32.0f;
 
 // Roaming time before it picks an idle animation
 const constexpr float AnimAfterMinSeconds = 5.0f;
@@ -591,36 +601,116 @@ void CPixelPet::Tick()
 	m_Pos = m_HeadPos;
 }
 
-// Side whose copy of the box has the most free points, above if that's fully free, Keep on a tie
-int CPixelPet::FreestSide(const vec2 &OwnerPos, const vec2 &Min, const vec2 &Max, int Keep)
+// Points of an even grid over the box that aren't in a solid
+int CPixelPet::FreePoints(const vec2 &From, const vec2 &Size, int Cols, int Rows)
 {
-	int aFree[NUM_SIDES];
+	int Free = 0;
+	for(int y = 0; y < Rows; y++)
+		for(int x = 0; x < Cols; x++)
+			if(!Collision()->CheckPoint(From + vec2(Size.x * x / (Cols - 1), Size.y * y / (Rows - 1))))
+				Free++;
+	return Free;
+}
+
+// Shift for a box laid out above the owner, to any side and nudged up to Nudge cells. Every tile around is read
+// once, a running sum over the cells then counts the solid ones under any spot in four reads. The clearest spot
+// wins, the nearest on a tie, and a fully clear one ends the search
+vec2 CPixelPet::ClearShift(const vec2 &OwnerPos, const vec2 &Min, const vec2 &Max, int Nudge)
+{
+	const ivec2 Size = ivec2((int)std::round((Max.x - Min.x) / PixelSize), (int)std::round((Max.y - Min.y) / PixelSize));
+	ivec2 aBase[NUM_SIDES];
+	ivec2 Lo = CellOf(OwnerPos + Min);
+	ivec2 Hi = Lo;
 	for(int Side = 0; Side < NUM_SIDES; Side++)
 	{
-		const vec2 From = OwnerPos + Min + SideShift(Side, Min, Max);
-		const vec2 Size = Max - Min;
-		aFree[Side] = 0;
-		for(int y = 0; y < FreeRows; y++)
-			for(int x = 0; x < FreeCols; x++)
-				if(!Collision()->CheckPoint(From + vec2(Size.x * x / (FreeCols - 1), Size.y * y / (FreeRows - 1))))
-					aFree[Side]++;
-		if(Side == SIDE_ABOVE && aFree[Side] == FreeCols * FreeRows)
-			return SIDE_ABOVE;
+		aBase[Side] = CellOf(OwnerPos + Min + SideShift(Side, Min, Max));
+		Lo = ivec2(std::min(Lo.x, aBase[Side].x - Nudge), std::min(Lo.y, aBase[Side].y - Nudge));
+		Hi = ivec2(std::max(Hi.x, aBase[Side].x + Size.x + Nudge), std::max(Hi.y, aBase[Side].y + Size.y + Nudge));
+	}
+	const ivec2 Region = Hi - Lo;
+	if(Region.x > BoardRegionCells || Region.y > BoardRegionCells)
+		return vec2(0.0f, 0.0f);
+
+	// One check per tile, at its center
+	auto TileOf = [](int Cell) { return (int)std::floor(Cell * PixelSize / 32.0f); };
+	const ivec2 TileLo = ivec2(TileOf(Lo.x), TileOf(Lo.y));
+	const ivec2 Tiles = ivec2(TileOf(Hi.x - 1), TileOf(Hi.y - 1)) - TileLo + ivec2(1, 1);
+	bool aSolid[BoardRegionTiles * BoardRegionTiles];
+	for(int y = 0; y < Tiles.y; y++)
+		for(int x = 0; x < Tiles.x; x++)
+			aSolid[y * Tiles.x + x] = Collision()->CheckPoint(vec2(TileLo.x + x, TileLo.y + y) * 32.0f + vec2(16.0f, 16.0f));
+
+	// Solid cells above and left of each corner
+	const int Stride = Region.x + 1;
+	int aSum[(BoardRegionCells + 1) * (BoardRegionCells + 1)];
+	for(int x = 0; x <= Region.x; x++)
+		aSum[x] = 0;
+	for(int y = 0; y < Region.y; y++)
+	{
+		aSum[(y + 1) * Stride] = 0;
+		const int Ty = TileOf(Lo.y + y) - TileLo.y;
+		for(int x = 0; x < Region.x; x++)
+		{
+			const bool Solid = aSolid[Ty * Tiles.x + TileOf(Lo.x + x) - TileLo.x];
+			aSum[(y + 1) * Stride + x + 1] = Solid + aSum[y * Stride + x + 1] + aSum[(y + 1) * Stride + x] - aSum[y * Stride + x];
+		}
 	}
 
-	int Best = Keep;
-	for(int Side = 0; Side < NUM_SIDES; Side++)
-		if(aFree[Side] > aFree[Best])
-			Best = Side;
+	const int Cells = Size.x * Size.y;
+	vec2 Best = vec2(0.0f, 0.0f);
+	int BestFree = -1;
+	for(int Ring = 0; Ring <= Nudge; Ring++)
+	{
+		for(int Side = 0; Side < NUM_SIDES; Side++)
+		{
+			for(int dy = -Ring; dy <= Ring; dy++)
+			{
+				for(int dx = -Ring; dx <= Ring; dx++)
+				{
+					if(std::max(std::abs(dx), std::abs(dy)) != Ring)
+						continue;
+
+					// Never over the owner
+					const ivec2 Corner = aBase[Side] + ivec2(dx, dy);
+					const vec2 From = vec2(Corner.x - 0.5f, Corner.y - 0.5f) * PixelSize - OwnerPos;
+					const vec2 To = From + vec2(Size.x, Size.y) * PixelSize;
+					if(From.x < BoardOwnerMargin && To.x > -BoardOwnerMargin && From.y < BoardOwnerMargin && To.y > -BoardOwnerMargin)
+						continue;
+
+					const ivec2 A = Corner - Lo;
+					const ivec2 B = A + Size;
+					const int Solid = aSum[B.y * Stride + B.x] - aSum[A.y * Stride + B.x] - aSum[B.y * Stride + A.x] + aSum[A.y * Stride + A.x];
+					const int Free = Cells - Solid;
+					if(Free > BestFree)
+					{
+						BestFree = Free;
+						Best = SideShift(Side, Min, Max) + vec2(dx, dy) * PixelSize;
+					}
+					if(Free == Cells)
+						return Best;
+				}
+			}
+		}
+	}
 	return Best;
 }
 
-void CPixelPet::UpdateHome(const vec2 &OwnerPos)
+// Back above as soon as that's clear, holds a shifted spot while it stays clear, and only searches now and then
+void CPixelPet::UpdateHome(const vec2 &OwnerPos, bool Now)
 {
 	const vec2 Min = vec2(-IdleBoxHalfWidth, -IdleBoxTop);
 	const vec2 Max = vec2(IdleBoxHalfWidth, -std::min(HoverHeight, IdleBoxBottom));
-	m_HomeSide = FreestSide(OwnerPos, Min, Max, m_HomeSide);
-	m_HomeShift = SideShift(m_HomeSide, Min, Max);
+	const int Points = FreeCols * FreeRows;
+	if(FreePoints(OwnerPos + Min, Max - Min, FreeCols, FreeRows) == Points)
+	{
+		m_HomeShift = vec2(0.0f, 0.0f);
+		return;
+	}
+	if(m_HomeShift != vec2(0.0f, 0.0f) && FreePoints(OwnerPos + Min + m_HomeShift, Max - Min, FreeCols, FreeRows) == Points)
+		return;
+	if(!Now && (Server()->Tick() + m_Owner) % HomeSearchTicks)
+		return;
+	m_HomeShift = ClearShift(OwnerPos, Min, Max, HomeNudgeCells);
 }
 
 // Where it wants to sit. Idle forms take this over later, so keep it the single place that decides
@@ -780,8 +870,7 @@ void CPixelPet::StartAnim(const vec2 &OwnerPos)
 
 	const vec2 Min = vec2(-m_AreaSize.x * PixelSize * 0.5f, -(AreaBottom + m_AreaSize.y * PixelSize));
 	const vec2 Max = vec2(-Min.x, -AreaBottom);
-	const vec2 Corner = OwnerPos + Min + SideShift(FreestSide(OwnerPos, Min, Max, SIDE_ABOVE), Min, Max);
-	m_AreaMin = ivec2((int)std::round(Corner.x / PixelSize), (int)std::round(Corner.y / PixelSize));
+	m_AreaMin = CellOf(OwnerPos + Min + ClearShift(OwnerPos, Min, Max, BoardNudgeCells));
 }
 
 // Arrived in the area, sets up the game
@@ -2515,8 +2604,8 @@ void CPixelPet::StartAppear(const vec2 &OwnerPos)
 	m_AppearOwnerPos = OwnerPos;
 
 	// Pick the spot before placing them, the owner is somewhere else entirely by now
-	m_HomeSide = SIDE_ABOVE;
-	UpdateHome(OwnerPos);
+	m_HomeShift = vec2(0.0f, 0.0f);
+	UpdateHome(OwnerPos, true);
 
 	// The whole body comes back, trailing off to a random side
 	m_Length = NormalLength;
@@ -2568,8 +2657,8 @@ void CPixelPet::Teleport(const vec2 &OwnerPos, const vec2 &TailStep)
 	m_MoveTicks = 0;
 	m_StillAnchor = OwnerPos;
 	m_Idle = false;
-	m_HomeSide = SIDE_ABOVE;
-	UpdateHome(OwnerPos);
+	m_HomeShift = vec2(0.0f, 0.0f);
+	UpdateHome(OwnerPos, true);
 
 	// Head on the hover spot. Stacked there without a tail step, the body unpacks itself as the head crawls off
 	const vec2 Spot = HoverTarget(OwnerPos);

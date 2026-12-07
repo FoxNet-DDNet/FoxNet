@@ -84,7 +84,6 @@ private:
 	// Spot the owner counts as still around, follows them once they leave it
 	vec2 m_StillAnchor = vec2(0.0f, 0.0f);
 	// Side of the owner it hovers and roams on, moved off of walls
-	int m_HomeSide = 0;
 	vec2 m_HomeShift = vec2(0.0f, 0.0f);
 	// Relative to the owner, so it roams with them if they shift a little
 	vec2 m_Waypoint = vec2(0.0f, 0.0f);
@@ -228,8 +227,9 @@ private:
 	float m_StarSpin = 0.0f;
 	float m_StarDrift = 0.0f;
 
-	int FreestSide(const vec2 &OwnerPos, const vec2 &Min, const vec2 &Max, int Keep);
-	void UpdateHome(const vec2 &OwnerPos);
+	int FreePoints(const vec2 &From, const vec2 &Size, int Cols, int Rows);
+	vec2 ClearShift(const vec2 &OwnerPos, const vec2 &Min, const vec2 &Max, int Nudge);
+	void UpdateHome(const vec2 &OwnerPos, bool Now = false);
 	vec2 HoverTarget(const vec2 &OwnerPos);
 	vec2 PickWaypoint(const vec2 &OwnerPos);
 	void UpdateIdle(const vec2 &OwnerPos);
