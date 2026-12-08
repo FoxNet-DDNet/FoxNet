@@ -8,6 +8,7 @@
 #include <engine/shared/protocol.h>
 
 #include <game/server/foxnet/component.h>
+#include <game/teamscore.h>
 
 #include <array>
 #include <cstdint>
@@ -67,6 +68,7 @@ class CPowerUps : public CServerComponent
 
 		vec2 m_Pos = vec2(0, 0);
 		size_t m_MultiMapIdx = 0;
+		int m_Team = TEAM_FLOCK;
 
 		int m_StartTick = 0;
 		int m_Lifetime = 0;
@@ -83,15 +85,25 @@ class CPowerUps : public CServerComponent
 	};
 
 	std::vector<CPowerUp> m_vPowerups;
-	int64_t m_SpawnDelay = 0;
+	std::array<int64_t, NUM_DDRACE_TEAMS> m_aSpawnDelay{};
+	std::array<int, NUM_DDRACE_TEAMS> m_aActivePlayers{};
+	std::array<int, NUM_DDRACE_TEAMS> m_aSettledPlayers{};
 
-	int ActivePlayerCount() const;
+	// Raw team and when it was entered, for the join delay
+	std::array<int, MAX_CLIENTS> m_aLastTeam{};
+	std::array<int, MAX_CLIENTS> m_aTeamJoinTick{};
+	// Powerup team per client, -1 if none or still inside the join delay
+	std::array<int, MAX_CLIENTS> m_aClientTeam{};
+
+	std::optional<int> PowerupTeam(int ClientId);
+	void UpdateTeams();
 	void SetData(CPowerUp &Powerup);
 	// The square never changes once the type is picked, so this only runs on spawn
 	void SetVisual(CPowerUp &Powerup);
 	void FreeIds(CPowerUp &Powerup);
 
 	void TrySpawn();
+	void TrySpawn(int Team, int Existing);
 	// Returns false once the powerup is used up and should be dropped
 	bool TickPowerup(CPowerUp &Powerup);
 	void HandleClient(CPowerUp &Powerup, int ClientId);
@@ -128,7 +140,7 @@ public:
 
 	size_t SpawnCandidateCount(size_t MapIdx) const;
 
-	std::optional<vec2> GetRandomAccessiblePos();
+	std::optional<vec2> GetRandomAccessiblePos(std::optional<int> Team = std::nullopt);
 	void OnTick() override;
 	void OnClientEnter(int ClientId) override;
 	void OnSnap(int ClientId, bool GlobalSnap, bool RecordingDemo) override;

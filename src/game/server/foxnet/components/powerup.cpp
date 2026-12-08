@@ -47,6 +47,9 @@ namespace
 	// line's middle, so a long finish line keeps its whole length clear.
 	constexpr float NoSpawnFinishTiles = 20.0f;
 
+	// How long a player has to stay in a team before its powerups spawn for them, against team hopping
+	constexpr int TeamJoinDelaySeconds = 90;
+
 	// How much of the route's opening to throw away, in blocks, or 0 to keep all of it. demon
 	// drops players onto its course through a checkpoint teleporter and puts spawns right where
 	// they land, so its first stretch is arrival room rather than course. Measured along the
@@ -466,6 +469,8 @@ void CPowerUps::OnTick()
 	if(StartDeferredRebuild)
 		QueueRebuildSnapshot(DefaultMapIndex);
 
+	UpdateTeams();
+
 	for(size_t i = 0; i < m_vPowerups.size();)
 	{
 		if(TickPowerup(m_vPowerups[i]))
@@ -481,7 +486,7 @@ void CPowerUps::OnTick()
 	TrySpawn();
 }
 
-std::optional<vec2> CPowerUps::GetRandomAccessiblePos()
+std::optional<vec2> CPowerUps::GetRandomAccessiblePos(std::optional<int> Team)
 {
 	const auto Dist2 = [](const vec2 &a, const vec2 &b) {
 		const float DistX = a.x - b.x;
@@ -500,9 +505,13 @@ std::optional<vec2> CPowerUps::GetRandomAccessiblePos()
 	vPowerupPositions.reserve(m_vPowerups.size());
 	for(const CPowerUp &Powerup : m_vPowerups)
 	{
-		if(Powerup.m_MultiMapIdx == DefaultMapIndex)
+		if(Powerup.m_MultiMapIdx == DefaultMapIndex && (!Team || Powerup.m_Team == *Team))
 			vPowerupPositions.push_back(Powerup.m_Pos);
 	}
+
+	const auto Counts = [&](const CCharacter *pChr) {
+		return pChr && pChr->IsAlive() && (!Team || m_aClientTeam[pChr->GetPlayer()->GetCid()] == *Team);
+	};
 
 	const auto NearestPowerupDist2 = [&](const vec2 &Pos) {
 		float Min2 = std::numeric_limits<float>::infinity();
@@ -528,7 +537,7 @@ std::optional<vec2> CPowerUps::GetRandomAccessiblePos()
 		for(int i = 0; i < Num; ++i)
 		{
 			auto *pChr = static_cast<CCharacter *>(apEnts[i]);
-			if(pChr && pChr->IsAlive())
+			if(Counts(pChr))
 			{
 				NearPlayer = true;
 				break;
@@ -558,7 +567,7 @@ std::optional<vec2> CPowerUps::GetRandomAccessiblePos()
 		for(int i = 0; i < Num; ++i)
 		{
 			auto *pChr = static_cast<CCharacter *>(apEnts[i]);
-			if(!pChr || !pChr->IsAlive())
+			if(!Counts(pChr))
 				continue;
 			MinDist2 = std::min(MinDist2, Dist2(pChr->m_Pos, Pos));
 			if(MinDist2 == 0.0f)
@@ -577,48 +586,94 @@ std::optional<vec2> CPowerUps::GetRandomAccessiblePos()
 }
 
 
-int CPowerUps::ActivePlayerCount() const
+std::optional<int> CPowerUps::PowerupTeam(int ClientId)
 {
-	int Count = 0;
+	CGameTeams &Teams = GameServer()->m_pController->Teams();
+	const int Team = Teams.m_Core.Team(ClientId);
+	if(!Teams.IsValidTeamNumber(Team) || Teams.IsPractice(Team))
+		return std::nullopt;
+	if(g_Config.m_SvTeam == SV_TEAM_FORCED_SOLO)
+		return TEAM_FLOCK;
+	return Team;
+}
+
+void CPowerUps::UpdateTeams()
+{
+	m_aActivePlayers.fill(0);
+	m_aSettledPlayers.fill(0);
+	m_aClientTeam.fill(-1);
+
+	CGameTeams &Teams = GameServer()->m_pController->Teams();
+	const int Tick = Server()->Tick();
+	const int JoinDelay = Server()->TickSpeed() * TeamJoinDelaySeconds;
 	for(int i = 0; i < Server()->MaxClients(); i++)
 	{
 		if(!Server()->ClientIngame(i))
 			continue;
 		CPlayer *pPlayer = GameServer()->m_apPlayers[i];
-		if(!pPlayer || pPlayer->IsAfk() || !pPlayer->Acc()->m_LoggedIn ||
-			pPlayer->MultiMapIdx() != DefaultMapIndex)
+		if(!pPlayer)
+			continue;
+
+		const int RawTeam = Teams.m_Core.Team(i);
+		if(RawTeam != m_aLastTeam[i])
+		{
+			m_aLastTeam[i] = RawTeam;
+			m_aTeamJoinTick[i] = Tick;
+		}
+
+		const std::optional<int> Team = PowerupTeam(i);
+		if(!Team)
+			continue;
+		if(*Team != TEAM_FLOCK && Tick - m_aTeamJoinTick[i] < JoinDelay)
+			continue;
+
+		m_aClientTeam[i] = *Team;
+		m_aSettledPlayers[*Team]++;
+
+		if(pPlayer->IsAfk() || !pPlayer->Acc()->m_LoggedIn || pPlayer->MultiMapIdx() != DefaultMapIndex)
 			continue;
 		CCharacter *pChr = pPlayer->GetCharacter();
-		if(pChr && pChr->IsAlive() && pChr->Team() == TEAM_FLOCK)
-			Count++;
+		if(pChr && pChr->IsAlive())
+			m_aActivePlayers[*Team]++;
 	}
-	return Count;
 }
 
 void CPowerUps::TrySpawn()
 {
 	if(!g_Config.m_SvPowerUps)
-		return;	
+		return;
 	if(!g_Config.m_SvAccounts)
 		return; // Powerups require accounts to store the data
-	const int ActivePlayers = ActivePlayerCount();
+
+	std::array<int, NUM_DDRACE_TEAMS> aExisting{};
+	for(const CPowerUp &Powerup : m_vPowerups)
+		aExisting[Powerup.m_Team]++;
+
+	for(int Team = TEAM_FLOCK; Team < NUM_DDRACE_TEAMS; Team++)
+		TrySpawn(Team, aExisting[Team]);
+}
+
+void CPowerUps::TrySpawn(int Team, int Existing)
+{
+	const int ActivePlayers = m_aActivePlayers[Team];
 	if(ActivePlayers == 0)
 		return;
-	if(m_vPowerups.size() >= (size_t)std::min(g_Config.m_SvPowerUpsMax, ActivePlayers))
+	if(Existing >= std::min(g_Config.m_SvPowerUpsMax, ActivePlayers))
 		return;
-	if(m_SpawnDelay > Server()->Tick())
+	if(m_aSpawnDelay[Team] > Server()->Tick())
 		return;
 
-	const std::optional<vec2> RandomPos = GetRandomAccessiblePos();
+	const std::optional<vec2> RandomPos = GetRandomAccessiblePos(Team);
 	if(!RandomPos.has_value())
 	{
-		m_SpawnDelay = Server()->Tick() + Server()->TickSpeed();
+		m_aSpawnDelay[Team] = Server()->Tick() + Server()->TickSpeed();
 		return;
 	}
 
 	CPowerUp Powerup;
 	Powerup.m_Pos = RandomPos.value();
 	Powerup.m_MultiMapIdx = DefaultMapIndex;
+	Powerup.m_Team = Team;
 	Powerup.m_StartTick = Server()->Tick();
 
 	Powerup.m_PickupId = Server()->SnapNewId();
@@ -633,7 +688,7 @@ void CPowerUps::TrySpawn()
 	m_vPowerups.push_back(Powerup);
 	// The configured delay is the full-population rate. Fewer players get fewer
 	// spawns, while a busy server reaches the configured rate at six players.
-	m_SpawnDelay = Server()->Tick() + Server()->TickSpeed() *
+	m_aSpawnDelay[Team] = Server()->Tick() + Server()->TickSpeed() *
 		(g_Config.m_SvPowerUpsSpawnDelay * 0.1f * 6.0f / std::min(ActivePlayers, 6));
 }
 
@@ -650,7 +705,7 @@ void CPowerUps::SetData(CPowerUp &Powerup)
 	else
 		Powerup.m_Data.m_Type = EPowerUp::MONEY;
 
-	Powerup.m_MaxCollections = std::max(1, ActivePlayerCount());
+	Powerup.m_MaxCollections = std::max(1, m_aActivePlayers[Powerup.m_Team]);
 
 	constexpr int MinLifetime = 120;
 
@@ -733,7 +788,7 @@ void CPowerUps::ClearPowerups()
 	for(CPowerUp &Powerup : m_vPowerups)
 		FreeIds(Powerup);
 	m_vPowerups.clear();
-	m_SpawnDelay = Server()->Tick() + Server()->TickSpeed() * 5;
+	m_aSpawnDelay.fill(Server()->Tick() + Server()->TickSpeed() * 5);
 }
 
 static bool PointInSquare(vec2 Point, vec2 Center, float Size)
@@ -747,6 +802,9 @@ bool CPowerUps::TickPowerup(CPowerUp &Powerup)
 	if(Powerup.m_Lifetime <= 0)
 		return false;
 	if(!g_Config.m_SvAccounts) // Powerups require accounts to store the data
+		return false;
+	// A team that emptied out drops its powerups, so whoever takes the number next starts clean
+	if(Powerup.m_Team != TEAM_FLOCK && m_aSettledPlayers[Powerup.m_Team] == 0)
 		return false;
 
 	IServer *pServer = Server();
@@ -776,6 +834,9 @@ void CPowerUps::OnClientEnter(int ClientId)
 {
 	// A joining client may be a rejoin into a different slot, so settle their collected
 	// flags once here instead of rediscovering them on every tick of every powerup.
+	m_aLastTeam[ClientId] = TEAM_FLOCK;
+	m_aTeamJoinTick[ClientId] = Server()->Tick();
+
 	const int MaxClients = Server()->MaxClients();
 	const NETADDR *pAddr = Server()->ClientAddr(ClientId);
 
@@ -811,10 +872,7 @@ void CPowerUps::HandleClient(CPowerUp &Powerup, int ClientId)
 	if((size_t)pChr->GetPlayer()->MultiMapIdx() != Powerup.m_MultiMapIdx)
 		return; // Prevent collection across maps
 
-	CGameTeams &Teams = GameServer()->m_pController->Teams();
-	const int Team = pChr->Team();
-
-	if(!Teams.MinigamesAllowed(Team))
+	if(m_aClientTeam[ClientId] != Powerup.m_Team)
 		return;
 
 	if(pPlayer->Acc()->m_Configs.m_HidePowerUps)
@@ -973,13 +1031,8 @@ void CPowerUps::SnapPowerup(const CPowerUp &Powerup, int SnappingClient)
 			else
 			{
 				CCharacter *pChr = pSnapPlayer->GetCharacter();
-				if(pChr && pChr->IsAlive())
-				{
-					CGameTeams &Teams = GameServer()->m_pController->Teams();
-					const int Team = pChr->Team();
-					if(!Teams.MinigamesAllowed(Team))
-						return;
-				}
+				if(pChr && pChr->IsAlive() && m_aClientTeam[SnappingClient] != Powerup.m_Team)
+					return;
 			}
 		}
 	}
@@ -989,7 +1042,7 @@ void CPowerUps::SnapPowerup(const CPowerUp &Powerup, int SnappingClient)
 		return;
 
 	CGameTeams &Teams = GameServer()->m_pController->Teams();
-	if(!Teams.SetMaskWithFlags(SnappingClient, Powerup.m_MultiMapIdx, TEAM_FLOCK, CGameTeams::IGNORE_SOLO))
+	if(!Teams.SetMaskWithFlags(SnappingClient, Powerup.m_MultiMapIdx, Powerup.m_Team, CGameTeams::IGNORE_SOLO))
 		return;
 
 	const int SnappingClientVersion = Server()->GetClientVersion(SnappingClient);
