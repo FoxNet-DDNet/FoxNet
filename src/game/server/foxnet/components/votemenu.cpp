@@ -1488,6 +1488,35 @@ void CVoteMenu::PrepareAdvent(int ClientId)
 	}
 }
 
+// Shortest a wrapped quest's last line may be, words move down from the line above to reach it
+constexpr int MIN_LAST_LINE_LENGTH = 20;
+
+static void StrWrapQuest(char *pText, int MaxLength)
+{
+	StrNewlineExceedLength(pText, MaxLength);
+	const int Length = str_length(pText);
+	const char *pLastBreak = str_rchr(pText, '\n');
+	if(!pLastBreak)
+		return;
+	const int Break = (int)(pLastBreak - pText);
+	if(Length - Break - 1 >= MIN_LAST_LINE_LENGTH)
+		return;
+
+	for(int i = Break - 1; i > 0 && pText[i] != '\n'; i--)
+	{
+		if(pText[i] != ' ')
+			continue;
+		if(Length - i - 1 > MaxLength)
+			return;
+		if(Length - i - 1 >= MIN_LAST_LINE_LENGTH)
+		{
+			pText[Break] = ' ';
+			pText[i] = '\n';
+			return;
+		}
+	}
+}
+
 void CVoteMenu::PrepareQuests(int ClientId)
 {
 	if(ClientId < 0 || ClientId >= MAX_CLIENTS)
@@ -1531,9 +1560,9 @@ void CVoteMenu::PrepareQuests(int ClientId)
 			CQuests::DifficultyName(Quest.m_Difficulty), Quest.m_Money, g_Config.m_SvCurrencyName, Quest.m_Xp);
 		AddVoteText(aBuf);
 
-		char aQuest[128];
+		char aQuest[256];
 		Quests.FormatQuest(Quest, aQuest, sizeof(aQuest));
-		StrNewlineExceedLength(aQuest, MAX_VOTE_LENGTH);
+		StrWrapQuest(aQuest, MAX_VOTE_LENGTH);
 		for(const char *pLine : StrSplit(aQuest, '\n'))
 		{
 			AddVoteText(pLine, EPrefix::LONG_LINE);
@@ -1557,7 +1586,7 @@ void CVoteMenu::PrepareQuests(int ClientId)
 		if(!Quest.Valid())
 			continue;
 		const int64_t Completed = Quests.CompletedToday(Slot);
-		str_format(aBuf, sizeof(aBuf), "│ %s: %" PRId64 " player%s", CQuests::DifficultyName(Quest.m_Difficulty), Completed, Completed == 1 ? "" : "s");
+		str_format(aBuf, sizeof(aBuf), "│ %d. [%s]: %" PRId64 " player%s", Slot + 1, CQuests::DifficultyName(Quest.m_Difficulty), Completed, Completed == 1 ? "" : "s");
 		AddVoteText(aBuf);
 	}
 	AddVoteText("╰────────────────────");

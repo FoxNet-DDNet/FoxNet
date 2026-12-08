@@ -28,12 +28,27 @@
 
 // Bump whenever the tables below change, so a reworked table rolls fresh quests
 static constexpr int QUEST_TABLE_VERSION = 0;
-// Percent chance a finish quest asks for a map difficulty from the list
-static constexpr int MAP_DIFFICULTY_CHANCE = 30;
-// Reward bonus in percent per tier of the asked for map difficulty
-static constexpr int QUEST_TIER_BONUS = 25;
-// Freeze and no-ground quests never ask for a map difficulty above this tier
+// Weight in percent of a finish option asking for a map difficulty it doesn't need
+static constexpr int MAP_DIFFICULTY_WEIGHT = 15;
+static constexpr int MAX_QUEST_POINTS = 12;
+// Every day has at least one quest with this many points
+static constexpr int GUARANTEED_POINTS = 3;
+// Freeze and no-ground modifiers never come with a map difficulty above this tier
 static constexpr int MAX_STRICT_QUEST_TIER = 3;
+static constexpr int MAX_FINISH_MODIFIERS = 3;
+// Finish quests may fill this many of the daily slots
+static constexpr int MAX_FINISH_QUESTS = 2;
+
+// Per point: how often a quest with that many points rolls, and what it pays
+static const int s_aPointWeights[MAX_QUEST_POINTS + 1] = {1000, 750, 563, 422, 316, 237, 178, 133, 100, 75, 56, 42, 32};
+static const int64_t s_aPointMoney[MAX_QUEST_POINTS + 1] = {5000, 7000, 9000, 10000, 14000, 18000, 20000, 31000, 42000, 52000, 63000, 74000, 85000};
+static const int64_t s_aPointXp[MAX_QUEST_POINTS + 1] = {30, 40, 50, 60, 80, 100, 120, 160, 200, 240, 280, 320, 360};
+// Lowest points of each label, Extreme has no upper end
+static const int s_aDifficultyPoints[NUM_QUEST_DIFFICULTIES] = {0, 3, 6, 9};
+// Points per EFinishModifier bit, freezes are worth 1 to 3 depending on how many are allowed
+static const int s_aModifierPoints[NUM_FINISH_MODIFIERS] = {3, 4, 0, 3, 2, 1};
+// Stored in the lifetime stats, never rename one
+static const char *const s_apModifierKeys[NUM_FINISH_MODIFIERS] = {"finish_new", "finish_no_ground", "finish_freezes", "finish_no_weapons", "finish_solo_team", "finish_team"};
 
 class CQuestRange
 {
@@ -43,29 +58,28 @@ public:
 	int64_t m_Step;
 };
 
-// A target range starting at 0 keeps the quest out of that difficulty
+constexpr int NUM_TARGET_LEVELS = 3;
+
+// The target ranges are worth 0 to 2, 3 to 5 and 6 to 8 points, finish quests roll theirs from modifiers
 class CQuestDef
 {
 public:
 	EQuestType m_Type;
-	bool m_Finish;
-	CQuestRange m_aTargets[NUM_QUEST_DIFFICULTIES];
-	CQuestRange m_aParams[NUM_QUEST_DIFFICULTIES];
+	CQuestRange m_aTargets[NUM_TARGET_LEVELS];
 };
 
 static const CQuestDef g_aQuestDefs[] = {
-	{EQuestType::PLAYTIME, false, {{35, 50, 5}, {60, 90, 5}, {100, 130, 5}}, {}},
-	{EQuestType::POWERUPS, false, {{2, 3, 1}, {3, 4, 1}, {4, 5, 1}}, {}},
-	{EQuestType::FINISH, true, {{1, 1, 1}, {1, 2, 1}, {2, 3, 1}}, {}},
-	{EQuestType::FINISH_NEW, true, {{0, 0, 0}, {1, 1, 1}, {1, 1, 1}}, {}},
-	{EQuestType::FINISH_FREEZES, true, {{1, 1, 1}, {1, 1, 1}, {1, 1, 1}}, {{12, 15, 1}, {6, 9, 1}, {2, 5, 1}}},
-	{EQuestType::FINISH_NO_GROUND, true, {{0, 0, 0}, {0, 0, 0}, {1, 1, 1}}, {}},
-	{EQuestType::FINISH_SOLO_TEAM, true, {{1, 1, 1}, {1, 1, 1}, {0, 0, 0}}, {}},
-	{EQuestType::TRAVEL, false, {{15000, 25000, 1000}, {25000, 37000, 1000}, {40000, 50000, 1000}}, {}},
-	{EQuestType::FINISH_NO_WEAPONS, true, {{1, 1, 1}, {1, 1, 1}, {0, 0, 0}}, {}},
-	{EQuestType::CASINO_WINS, false, {{5, 6, 1}, {7, 8, 1}, {9, 10, 1}}, {}},
-	{EQuestType::HIDESEEK_WINS, false, {{5, 6, 1}, {7, 8, 1}, {9, 10, 1}}, {}},
+	{EQuestType::PLAYTIME, {{35, 50, 5}, {60, 70, 5}, {110, 120, 5}}},
+	{EQuestType::POWERUPS, {{4, 6, 1}, {8, 12, 1}, {15, 20, 5}}},
+	{EQuestType::FINISH, {{1, 1, 1}, {1, 1, 1}, {1, 1, 1}}},
+	{EQuestType::TRAVEL, {{15000, 25000, 5000}, {40000, 50000, 5000}, {80000, 90000, 5000}}},
+	{EQuestType::CASINO_WINS, {{8, 12, 1}, {15, 22, 1}, {0, 0, 0}}},
+	{EQuestType::HIDESEEK_WINS, {{5, 6, 1}, {7, 8, 1}, {0, 0, 0}}},
 };
+
+// "Frozen at most" counts per point, 1 to 3
+static const CQuestRange s_aFreezeRanges[3] = {{12, 15, 1}, {6, 9, 1}, {2, 5, 1}};
+static const CQuestRange s_TeamSizeRange = {2, 6, 1};
 
 static bool CasinoGameEnabled(ECasinoGame Game)
 {
@@ -81,7 +95,6 @@ static bool QuestTypeEnabled(EQuestType Type)
 {
 	switch(Type)
 	{
-	case EQuestType::FINISH_NO_WEAPONS: return g_Config.m_SvWeaponDrops;
 	case EQuestType::CASINO_WINS: return g_Config.m_SvDailyQuestsRoulette || g_Config.m_SvDailyQuestsMoneyWheel;
 	case EQuestType::HIDESEEK_WINS: return g_Config.m_SvDailyQuestsHideSeek;
 	default: return true;
@@ -98,20 +111,62 @@ static bool HasAnyWeapon(const CCharacter *pChr)
 	return false;
 }
 
-class CQuestReward
+static const char *const s_apDifficultyNames[NUM_QUEST_DIFFICULTIES] = {"Easy", "Medium", "Hard", "Extreme"};
+
+static int DifficultyForPoints(int Points)
 {
-public:
-	CQuestRange m_Money;
-	CQuestRange m_Xp;
-};
+	int Difficulty = QUEST_EASY;
+	while(Difficulty + 1 < NUM_QUEST_DIFFICULTIES && Points >= s_aDifficultyPoints[Difficulty + 1])
+		Difficulty++;
+	return Difficulty;
+}
 
-static const CQuestReward g_aQuestRewards[NUM_QUEST_DIFFICULTIES] = {
-	{{300, 600, 50}, {15, 25, 5}},
-	{{600, 1200, 100}, {30, 50, 5}},
-	{{1200, 2500, 100}, {60, 100, 10}},
-};
+// Picks an index out of the weights with one 64 bit draw
+static int PickWeighted(std::mt19937 &Rng, const std::vector<uint64_t> &vWeights)
+{
+	uint64_t Total = 0;
+	for(uint64_t Weight : vWeights)
+		Total += Weight;
+	uint64_t Pick = (((uint64_t)Rng() << 32) | Rng()) % Total;
+	for(int i = 0; i < (int)vWeights.size(); i++)
+	{
+		if(Pick < vWeights[i])
+			return i;
+		Pick -= vWeights[i];
+	}
+	return (int)vWeights.size() - 1;
+}
 
-static const char *const s_apDifficultyNames[NUM_QUEST_DIFFICULTIES] = {"Easy", "Medium", "Hard"};
+static bool RollTarget(std::mt19937 &Rng, const CQuestDef &Def, int MinPoints, CQuest &Quest)
+{
+	std::vector<int64_t> vTargets;
+	std::vector<int> vPoints;
+	std::vector<uint64_t> vWeights;
+	for(int Level = 0; Level < NUM_TARGET_LEVELS; Level++)
+	{
+		const CQuestRange &Range = Def.m_aTargets[Level];
+		if(Range.m_Min <= 0 || Range.m_Step <= 0)
+			continue;
+		const int64_t Steps = (Range.m_Max - Range.m_Min) / Range.m_Step;
+		for(int64_t i = 0; i <= Steps; i++)
+		{
+			const int64_t Target = Range.m_Min + i * Range.m_Step;
+			const int Points = Level * 3 + (Steps > 0 ? (int)(i * 2 / Steps) : 0);
+			// Ranges sharing a target keep the easier one
+			if(Points < MinPoints || std::find(vTargets.begin(), vTargets.end(), Target) != vTargets.end())
+				continue;
+			vTargets.push_back(Target);
+			vPoints.push_back(Points);
+			vWeights.push_back(s_aPointWeights[std::min(Points, MAX_QUEST_POINTS)]);
+		}
+	}
+	if(vTargets.empty())
+		return false;
+	const int Pick = PickWeighted(Rng, vWeights);
+	Quest.m_Target = vTargets[Pick];
+	Quest.m_Points = vPoints[Pick];
+	return true;
+}
 
 // Stored in the lifetime stats, never rename one
 static const char *QuestTypeKey(EQuestType Type)
@@ -121,12 +176,7 @@ static const char *QuestTypeKey(EQuestType Type)
 	case EQuestType::PLAYTIME: return "playtime";
 	case EQuestType::POWERUPS: return "powerups";
 	case EQuestType::FINISH: return "finish";
-	case EQuestType::FINISH_NEW: return "finish_new";
-	case EQuestType::FINISH_FREEZES: return "finish_freezes";
-	case EQuestType::FINISH_NO_GROUND: return "finish_no_ground";
-	case EQuestType::FINISH_SOLO_TEAM: return "finish_solo_team";
 	case EQuestType::TRAVEL: return "travel";
-	case EQuestType::FINISH_NO_WEAPONS: return "finish_no_weapons";
 	case EQuestType::CASINO_WINS: return "casino_wins";
 	case EQuestType::HIDESEEK_WINS: return "hideseek_wins";
 	default: return "";
@@ -138,6 +188,27 @@ static int64_t RollRange(std::mt19937 &Rng, const CQuestRange &Range)
 {
 	const int64_t Steps = Range.m_Step > 0 ? (Range.m_Max - Range.m_Min) / Range.m_Step : 0;
 	return Range.m_Min + (int64_t)(Rng() % (uint32_t)(Steps + 1)) * Range.m_Step;
+}
+
+static bool FinishModifiersAllowed(int Modifiers, bool HasMapDifficulty, int Tier)
+{
+	int Count = 0;
+	for(int i = 0; i < NUM_FINISH_MODIFIERS; i++)
+		Count += (Modifiers >> i) & 1;
+	if(Count > MAX_FINISH_MODIFIERS)
+		return false;
+	if((Modifiers & FINISH_MOD_SOLO_TEAM) && (Modifiers & (FINISH_MOD_TEAM | FINISH_MOD_FREEZES)))
+		return false;
+	if((Modifiers & FINISH_MOD_NO_WEAPONS) && !g_Config.m_SvWeaponDrops)
+		return false;
+	if((Modifiers & (FINISH_MOD_NO_GROUND | FINISH_MOD_FREEZES)) && Tier > MAX_STRICT_QUEST_TIER)
+		return false;
+	// No ground on any map is too easy, an unfinished map is already the challenge
+	if((Modifiers & FINISH_MOD_NO_GROUND) && !HasMapDifficulty)
+		return false;
+	if((Modifiers & FINISH_MOD_NEW) && ((Modifiers & FINISH_MOD_NO_GROUND) || HasMapDifficulty))
+		return false;
+	return true;
 }
 
 static uint64_t Fnv1a(const char *pStr)
@@ -194,7 +265,9 @@ struct CQuestWriteRequest : ISqlData
 	bool m_aWrite[NUM_DAILY_QUESTS] = {};
 	int64_t m_aProgress[NUM_DAILY_QUESTS] = {};
 	int m_ClaimSlot = -1;
-	char m_aClaimType[32] = "";
+	// Lifetime stats bumped by the claim, the quest type and each finish modifier
+	char m_aaClaimTypes[1 + NUM_FINISH_MODIFIERS][32] = {};
+	int m_NumClaimTypes = 0;
 };
 
 struct CQuestFinishedResult : ISqlResult
@@ -394,22 +467,23 @@ static bool WriteQuests(IDbConnection *pSql, const ISqlData *pData, Write w, cha
 			pRes->m_AlreadyClaimed = NumUpdated == 0;
 		}
 
-		if(NumUpdated == 1 && pReq->m_aClaimType[0])
+		for(int i = 0; NumUpdated == 1 && i < pReq->m_NumClaimTypes; i++)
 		{
+			int NumStats = 0;
 			str_format(aSql, sizeof(aSql), "%s INTO foxnet_account_quest_stats (Username, QuestType, Completed) VALUES (?, ?, 0)", pSql->InsertIgnore());
 			if(!pSql->PrepareStatement(aSql, pError, ErrorSize))
 				return false;
 			pSql->BindString(1, pReq->m_aUsername);
-			pSql->BindString(2, pReq->m_aClaimType);
-			if(!pSql->ExecuteUpdate(&NumUpdated, pError, ErrorSize))
+			pSql->BindString(2, pReq->m_aaClaimTypes[i]);
+			if(!pSql->ExecuteUpdate(&NumStats, pError, ErrorSize))
 				return false;
 
 			str_copy(aSql, "UPDATE foxnet_account_quest_stats SET Completed = Completed + 1 WHERE Username = ? AND QuestType = ?", sizeof(aSql));
 			if(!pSql->PrepareStatement(aSql, pError, ErrorSize))
 				return false;
 			pSql->BindString(1, pReq->m_aUsername);
-			pSql->BindString(2, pReq->m_aClaimType);
-			if(!pSql->ExecuteUpdate(&NumUpdated, pError, ErrorSize))
+			pSql->BindString(2, pReq->m_aaClaimTypes[i]);
+			if(!pSql->ExecuteUpdate(&NumStats, pError, ErrorSize))
 				return false;
 		}
 	}
@@ -498,7 +572,7 @@ void CQuests::OnConsoleInit()
 {
 	Console()->Register("quests", "", CFGFLAG_CHAT, ConQuests, this, "Show today's daily quests");
 	Console()->Register("weaponpickup", "", CFGFLAG_CHAT, ConWeaponPickup, this, "Toggle picking up weapons");
-	Console()->Register("quests_add_difficulty", "s[difficulty] ?i[tier]", CFGFLAG_SERVER, ConAddDifficulty, this, "Add a map difficulty finish quests may ask for, as named in the maps table, each tier adds 25% to the reward");
+	Console()->Register("quests_add_difficulty", "s[difficulty] ?i[tier]", CFGFLAG_SERVER, ConAddDifficulty, this, "Add a map difficulty finish quests may ask for, as named in the maps table, the tier is its difficulty points");
 	Console()->Register("quests_clear_difficulties", "", CFGFLAG_SERVER, ConClearDifficulties, this, "Clear the map difficulties finish quests may ask for");
 }
 
@@ -538,34 +612,57 @@ void CQuests::Roll(int64_t Period)
 
 	constexpr int NumDefs = (int)std::size(g_aQuestDefs);
 	bool aUsed[NumDefs] = {};
+	int NumFinish = 0;
+	bool Challenging = false;
 
 	for(int Slot = 0; Slot < NUM_DAILY_QUESTS; Slot++)
 	{
 		CQuest &Quest = m_aQuests[Slot];
 		Quest = CQuest();
+		// The last quest makes up for a day that rolled nothing but easy ones
+		const int MinPoints = Slot == NUM_DAILY_QUESTS - 1 && !Challenging ? GUARANTEED_POINTS : 0;
 
 		int aCandidates[NumDefs];
 		int NumCandidates = 0;
 		for(int i = 0; i < NumDefs; i++)
 		{
-			if(aUsed[i] || g_aQuestDefs[i].m_aTargets[Slot].m_Min <= 0)
+			if(aUsed[i])
+				continue;
+			if(g_aQuestDefs[i].m_Type == EQuestType::FINISH && NumFinish >= MAX_FINISH_QUESTS)
 				continue;
 			if(!QuestTypeEnabled(g_aQuestDefs[i].m_Type))
 				continue;
 			aCandidates[NumCandidates++] = i;
 		}
-		if(NumCandidates == 0)
+
+		// A type with nothing left to roll drops out and another one is tried
+		while(NumCandidates > 0)
+		{
+			const int Index = (int)(Rng() % (uint32_t)NumCandidates);
+			const int DefIndex = aCandidates[Index];
+			const CQuestDef &Def = g_aQuestDefs[DefIndex];
+			Quest = CQuest();
+			Quest.m_Type = Def.m_Type;
+			const bool Rolled = Def.m_Type == EQuestType::FINISH ? RollFinish(Rng, MinPoints, Slot, Quest) : RollTarget(Rng, Def, MinPoints, Quest);
+			if(Rolled)
+			{
+				if(Def.m_Type == EQuestType::FINISH)
+					NumFinish++;
+				else
+					aUsed[DefIndex] = true;
+				break;
+			}
+			Quest = CQuest();
+			aCandidates[Index] = aCandidates[--NumCandidates];
+		}
+		if(!Quest.Valid())
 			continue;
 
-		const int DefIndex = aCandidates[Rng() % (uint32_t)NumCandidates];
-		aUsed[DefIndex] = true;
-		const CQuestDef &Def = g_aQuestDefs[DefIndex];
-		const CQuestReward &Reward = g_aQuestRewards[Slot];
-		Quest.m_Type = Def.m_Type;
-		Quest.m_Difficulty = Slot;
-		Quest.m_Target = RollRange(Rng, Def.m_aTargets[Slot]);
-		Quest.m_Param = RollRange(Rng, Def.m_aParams[Slot]);
-		if(Def.m_Type == EQuestType::CASINO_WINS)
+		Quest.m_Difficulty = DifficultyForPoints(Quest.m_Points);
+		Quest.m_Money = s_aPointMoney[std::clamp(Quest.m_Points, 0, MAX_QUEST_POINTS)];
+		Quest.m_Xp = s_aPointXp[std::clamp(Quest.m_Points, 0, MAX_QUEST_POINTS)];
+		Challenging |= Quest.m_Points >= GUARANTEED_POINTS;
+		if(Quest.m_Type == EQuestType::CASINO_WINS)
 		{
 			int aGames[(int)ECasinoGame::NUM_GAMES];
 			int NumGames = 0;
@@ -574,30 +671,93 @@ void CQuests::Roll(int64_t Period)
 					aGames[NumGames++] = Game;
 			Quest.m_Param = aGames[Rng() % (uint32_t)NumGames];
 		}
-		if(Def.m_Finish && !m_vMapDifficulties.empty() && (int)(Rng() % 100) < MAP_DIFFICULTY_CHANCE)
-		{
-			const bool Strict = Def.m_Type == EQuestType::FINISH_FREEZES || Def.m_Type == EQuestType::FINISH_NO_GROUND;
-			std::vector<int> vEligible;
-			for(int i = 0; i < (int)m_vMapDifficulties.size(); i++)
-				if(!Strict || m_vMapDifficulties[i].m_Tier <= MAX_STRICT_QUEST_TIER)
-					vEligible.push_back(i);
-			if(!vEligible.empty())
-				Quest.m_MapDifficulty = vEligible[Rng() % (uint32_t)vEligible.size()];
-		}
-		Quest.m_Money = RollRange(Rng, Reward.m_Money);
-		Quest.m_Xp = RollRange(Rng, Reward.m_Xp);
-		if(Quest.m_MapDifficulty >= 0)
-		{
-			const int64_t Bonus = 100 + (int64_t)m_vMapDifficulties[Quest.m_MapDifficulty].m_Tier * QUEST_TIER_BONUS;
-			Quest.m_Money = Quest.m_Money * Bonus / 100;
-			Quest.m_Xp = Quest.m_Xp * Bonus / 100;
-		}
 
-		char aKey[128];
-		str_format(aKey, sizeof(aKey), "%d|%" PRId64 "|%" PRId64 "|%s", (int)Quest.m_Type, Quest.m_Target, Quest.m_Param,
-			Quest.m_MapDifficulty >= 0 ? m_vMapDifficulties[Quest.m_MapDifficulty].m_Name.c_str() : "");
+		char aKey[256];
+		str_format(aKey, sizeof(aKey), "%d|%" PRId64 "|%" PRId64 "|%s|%d|%d|%d", (int)Quest.m_Type, Quest.m_Target, Quest.m_Param,
+			Quest.m_MapDifficulty >= 0 ? m_vMapDifficulties[Quest.m_MapDifficulty].m_Name.c_str() : "",
+			Quest.m_Modifiers, Quest.m_MaxFreezes, Quest.m_MinTeamSize);
 		Quest.m_Key = (int64_t)(Fnv1a(aKey) & 0x7fffffffffffffffull);
 	}
+
+	// Listed from easiest to hardest
+	std::stable_sort(std::begin(m_aQuests), std::end(m_aQuests), [](const CQuest &A, const CQuest &B) {
+		if(A.Valid() != B.Valid())
+			return A.Valid();
+		return A.m_Points < B.m_Points;
+	});
+}
+
+bool CQuests::RollFinish(std::mt19937 &Rng, int MinPoints, int NumRolled, CQuest &Quest) const
+{
+	class COption
+	{
+	public:
+		int m_MapDifficulty;
+		int m_Modifiers;
+		int m_Target;
+		int m_FreezeLevel;
+		int m_Points;
+		uint64_t m_Weight;
+	};
+	std::vector<COption> vOptions;
+	std::vector<uint64_t> vWeights;
+
+	// More than one map only comes without modifiers
+	for(int MapDifficulty = -1; MapDifficulty < (int)m_vMapDifficulties.size(); MapDifficulty++)
+	{
+		const bool HasMap = MapDifficulty >= 0;
+		const int Tier = HasMap ? m_vMapDifficulties[MapDifficulty].m_Tier : 0;
+		for(int Modifiers = 0; Modifiers < (1 << NUM_FINISH_MODIFIERS); Modifiers++)
+		{
+			if(!FinishModifiersAllowed(Modifiers, HasMap, Tier))
+				continue;
+			// Finishing one of today's finish quests must never complete another on the side
+			bool Repeat = false;
+			for(int i = 0; i < NumRolled; i++)
+			{
+				const CQuest &Other = m_aQuests[i];
+				if(Other.m_Type != EQuestType::FINISH)
+					continue;
+				const bool CoveredByOther = (Modifiers & ~Other.m_Modifiers) == 0 && (MapDifficulty < 0 || MapDifficulty == Other.m_MapDifficulty);
+				const bool CoversOther = (Other.m_Modifiers & ~Modifiers) == 0 && (Other.m_MapDifficulty < 0 || Other.m_MapDifficulty == MapDifficulty);
+				Repeat |= CoveredByOther || CoversOther;
+			}
+			if(Repeat)
+				continue;
+			int Fixed = Tier;
+			for(int i = 0; i < NUM_FINISH_MODIFIERS; i++)
+				if(Modifiers & (1 << i))
+					Fixed += s_aModifierPoints[i];
+			const bool Freezes = Modifiers & FINISH_MOD_FREEZES;
+			const int MaxTarget = Modifiers == 0 ? 3 : 1;
+			for(int Target = 1; Target <= MaxTarget; Target++)
+			{
+				for(int Level = Freezes ? 1 : 0; Level <= (Freezes ? 3 : 0); Level++)
+				{
+					const int Points = Fixed + Target - 1 + Level;
+					if(Points < MinPoints || Points > MAX_QUEST_POINTS)
+						continue;
+					uint64_t Weight = s_aPointWeights[Points];
+					Weight *= HasMap && !(Modifiers & FINISH_MOD_NO_GROUND) ? MAP_DIFFICULTY_WEIGHT : 100;
+					vOptions.push_back({MapDifficulty, Modifiers, Target, Level, Points, Weight});
+					vWeights.push_back(Weight);
+				}
+			}
+		}
+	}
+	if(vOptions.empty())
+		return false;
+
+	const COption *pOption = &vOptions[PickWeighted(Rng, vWeights)];
+	Quest.m_MapDifficulty = pOption->m_MapDifficulty;
+	Quest.m_Modifiers = pOption->m_Modifiers;
+	Quest.m_Target = pOption->m_Target;
+	Quest.m_Points = pOption->m_Points;
+	if(pOption->m_FreezeLevel > 0)
+		Quest.m_MaxFreezes = (int)RollRange(Rng, s_aFreezeRanges[pOption->m_FreezeLevel - 1]);
+	if(pOption->m_Modifiers & FINISH_MOD_TEAM)
+		Quest.m_MinTeamSize = (int)RollRange(Rng, s_TeamSizeRange);
+	return true;
 }
 
 void CQuests::FormatQuest(const CQuest &Quest, char *pBuf, int Size) const
@@ -622,31 +782,44 @@ void CQuests::FormatQuest(const CQuest &Quest, char *pBuf, int Size) const
 		str_format(pBuf, Size, "Collect %" PRId64 " powerups", Quest.m_Target);
 		break;
 	case EQuestType::FINISH:
+	{
 		if(Quest.m_Target == 1)
 			str_format(pBuf, Size, "Finish %s", aMap);
 		else
 			str_format(pBuf, Size, "Finish %" PRId64 " %s%smaps", Quest.m_Target, pDifficulty, pDifficulty[0] ? " " : "");
+
+		bool First = true;
+		auto AddClause = [&](const char *pClause) {
+			str_append(pBuf, First ? " " : ", ", Size);
+			str_append(pBuf, pClause, Size);
+			First = false;
+		};
+		char aClause[64];
+		if(Quest.m_Modifiers & FINISH_MOD_NEW)
+			AddClause("you haven't finished before");
+		if(Quest.m_Modifiers & FINISH_MOD_NO_GROUND)
+			AddClause("without touching the ground");
+		if(Quest.m_Modifiers & FINISH_MOD_FREEZES)
+		{
+			if(Quest.m_MaxFreezes == 0)
+				str_copy(aClause, "without getting frozen");
+			else
+				str_format(aClause, sizeof(aClause), "getting frozen at most %d time%s", Quest.m_MaxFreezes, Quest.m_MaxFreezes == 1 ? "" : "s");
+			AddClause(aClause);
+		}
+		if(Quest.m_Modifiers & FINISH_MOD_NO_WEAPONS)
+			AddClause("without any weapons");
+		if(Quest.m_Modifiers & FINISH_MOD_SOLO_TEAM)
+			AddClause("alone in a team");
+		if(Quest.m_Modifiers & FINISH_MOD_TEAM)
+		{
+			str_format(aClause, sizeof(aClause), "in a team of at least %d", Quest.m_MinTeamSize);
+			AddClause(aClause);
+		}
 		break;
-	case EQuestType::FINISH_NEW:
-		str_format(pBuf, Size, "Finish %s you haven't finished before", aMap);
-		break;
-	case EQuestType::FINISH_FREEZES:
-		if(Quest.m_Param == 0)
-			str_format(pBuf, Size, "Finish %s without getting frozen", aMap);
-		else
-			str_format(pBuf, Size, "Finish %s getting frozen at most %" PRId64 " time%s", aMap, Quest.m_Param, Quest.m_Param == 1 ? "" : "s");
-		break;
-	case EQuestType::FINISH_NO_GROUND:
-		str_format(pBuf, Size, "Finish %s without touching the ground", aMap);
-		break;
-	case EQuestType::FINISH_SOLO_TEAM:
-		str_format(pBuf, Size, "Finish %s alone in a team", aMap);
-		break;
+	}
 	case EQuestType::TRAVEL:
 		str_format(pBuf, Size, "Travel %" PRId64 " blocks", Quest.m_Target);
-		break;
-	case EQuestType::FINISH_NO_WEAPONS:
-		str_format(pBuf, Size, "Finish %s without any weapons", aMap);
 		break;
 	case EQuestType::CASINO_WINS:
 		str_format(pBuf, Size, "Win %" PRId64 " times at %s", Quest.m_Target, Quest.m_Param == (int64_t)ECasinoGame::MONEY_WHEEL ? "the money wheel" : "roulette");
@@ -893,7 +1066,7 @@ void CQuests::Claim(int ClientId, int Slot)
 	Acc.m_aQuestClaimPending[Slot] = true;
 	const int Generation = m_Generation;
 	const CQuest Quest = m_aQuests[Slot];
-	char aQuest[128];
+	char aQuest[256];
 	FormatQuest(Quest, aQuest, sizeof(aQuest));
 	const std::string QuestText = aQuest;
 	const CPlayer *pExpectedPlayer = GameServer()->m_apPlayers[ClientId];
@@ -905,7 +1078,10 @@ void CQuests::Claim(int ClientId, int Slot)
 	pReq->m_Period = Acc.m_QuestPeriod;
 	pReq->m_Now = time(0);
 	pReq->m_ClaimSlot = Slot;
-	str_copy(pReq->m_aClaimType, QuestTypeKey(Quest.m_Type), sizeof(pReq->m_aClaimType));
+	str_copy(pReq->m_aaClaimTypes[pReq->m_NumClaimTypes++], QuestTypeKey(Quest.m_Type));
+	for(int i = 0; i < NUM_FINISH_MODIFIERS; i++)
+		if(Quest.m_Modifiers & (1 << i))
+			str_copy(pReq->m_aaClaimTypes[pReq->m_NumClaimTypes++], s_apModifierKeys[i]);
 	FillKeys(pReq->m_aKey);
 	for(int i = 0; i < NUM_DAILY_QUESTS; i++)
 	{
@@ -988,7 +1164,7 @@ void CQuests::SendRewardMail(const char *pUsername, const CQuest &Quest)
 	char aSubject[64];
 	str_format(aSubject, sizeof(aSubject), "Daily Quest - %s", s_apDifficultyNames[Quest.m_Difficulty]);
 
-	char aQuest[128];
+	char aQuest[256];
 	FormatQuest(Quest, aQuest, sizeof(aQuest));
 	char aMessage[256];
 	str_format(aMessage, sizeof(aMessage), "You completed today's %s quest: %s", s_apDifficultyNames[Quest.m_Difficulty], aQuest);
@@ -1046,7 +1222,7 @@ void CQuests::OnAllWeaponsDropped(int ClientId)
 
 	for(int Slot = 0; Slot < NUM_DAILY_QUESTS; Slot++)
 	{
-		if(m_aQuests[Slot].m_Type != EQuestType::FINISH_NO_WEAPONS || Acc.m_aQuestClaimed[Slot])
+		if(m_aQuests[Slot].m_Type != EQuestType::FINISH || !(m_aQuests[Slot].m_Modifiers & FINISH_MOD_NO_WEAPONS) || Acc.m_aQuestClaimed[Slot])
 			continue;
 		m_aNoWeaponPickup[ClientId] = true;
 		SendChatTarget(ClientId, "Weapon pickups disabled for today's no-weapons quest, use /weaponpickup to turn them back on");
@@ -1202,30 +1378,24 @@ void CQuests::OnRaceFinish(int ClientId)
 			(Quest.m_MapDifficulty >= (int)m_vMapDifficulties.size() || str_comp_nocase(m_vMapDifficulties[Quest.m_MapDifficulty].m_Name.c_str(), pMapDifficulty) != 0))
 			continue;
 
-		bool Done = false;
-		switch(Quest.m_Type)
-		{
-		case EQuestType::FINISH:
-			Done = true;
-			break;
-		case EQuestType::FINISH_NEW:
-			Done = FinishedMap == EFinishedMap::NO;
-			break;
-		case EQuestType::FINISH_FREEZES:
-			Done = Run.m_Active && Run.m_Freezes + (Run.m_PendingFreezeTick >= 0) <= Quest.m_Param;
-			break;
-		case EQuestType::FINISH_NO_GROUND:
-			Done = Run.m_Active && !Run.m_TouchedGround;
-			break;
-		case EQuestType::FINISH_NO_WEAPONS:
-			Done = Run.m_Active && !Run.m_HadWeapon;
-			break;
-		case EQuestType::FINISH_SOLO_TEAM:
-			Done = Run.m_Active && Run.m_SoloAtStart && Team != TEAM_FLOCK && Team != TEAM_SUPER && Teams.TeamSize(Team) == 1;
-			break;
-		default:
-			break;
-		}
+		if(Quest.m_Type != EQuestType::FINISH)
+			continue;
+
+		const int Mods = Quest.m_Modifiers;
+		const bool InTeam = Team != TEAM_FLOCK && Team != TEAM_SUPER;
+		bool Done = true;
+		if(Mods & FINISH_MOD_NEW)
+			Done &= FinishedMap == EFinishedMap::NO;
+		if(Mods & FINISH_MOD_NO_GROUND)
+			Done &= Run.m_Active && !Run.m_TouchedGround;
+		if(Mods & FINISH_MOD_FREEZES)
+			Done &= Run.m_Active && Run.m_Freezes + (Run.m_PendingFreezeTick >= 0) <= Quest.m_MaxFreezes;
+		if(Mods & FINISH_MOD_NO_WEAPONS)
+			Done &= Run.m_Active && !Run.m_HadWeapon;
+		if(Mods & FINISH_MOD_SOLO_TEAM)
+			Done &= Run.m_Active && Run.m_SoloAtStart && InTeam && Teams.TeamSize(Team) == 1;
+		if(Mods & FINISH_MOD_TEAM)
+			Done &= InTeam && Teams.TeamSize(Team) >= Quest.m_MinTeamSize;
 		if(Done)
 			AddSlotProgress(ClientId, Slot, 1);
 	}
@@ -1357,7 +1527,7 @@ void CQuests::ConQuests(IConsole::IResult *pResult, void *pUserData)
 		if(!Quest.Valid())
 			continue;
 
-		char aQuest[128];
+		char aQuest[256];
 		pSelf->FormatQuest(Quest, aQuest, sizeof(aQuest));
 		char aProgress[64] = "";
 		if(Tracked)

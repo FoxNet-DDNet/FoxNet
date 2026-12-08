@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -22,12 +23,7 @@ enum class EQuestType
 	PLAYTIME,
 	POWERUPS,
 	FINISH,
-	FINISH_NEW,
-	FINISH_FREEZES,
-	FINISH_NO_GROUND,
-	FINISH_SOLO_TEAM,
 	TRAVEL,
-	FINISH_NO_WEAPONS,
 	CASINO_WINS,
 	HIDESEEK_WINS,
 	NUM_TYPES
@@ -40,11 +36,24 @@ enum class ECasinoGame
 	NUM_GAMES
 };
 
+// Extra conditions a finish quest can stack, each adds difficulty points
+enum EFinishModifier
+{
+	FINISH_MOD_NEW = 1 << 0,
+	FINISH_MOD_NO_GROUND = 1 << 1,
+	FINISH_MOD_FREEZES = 1 << 2,
+	FINISH_MOD_NO_WEAPONS = 1 << 3,
+	FINISH_MOD_SOLO_TEAM = 1 << 4,
+	FINISH_MOD_TEAM = 1 << 5,
+};
+constexpr int NUM_FINISH_MODIFIERS = 6;
+
 enum EQuestDifficulty
 {
 	QUEST_EASY,
 	QUEST_MEDIUM,
 	QUEST_HARD,
+	QUEST_EXTREME,
 	NUM_QUEST_DIFFICULTIES
 };
 
@@ -57,6 +66,12 @@ public:
 	int64_t m_Param = 0;
 	// Index into the map difficulty list, -1 for any map
 	int m_MapDifficulty = -1;
+	// EFinishModifier flags
+	int m_Modifiers = 0;
+	int m_MaxFreezes = 0;
+	int m_MinTeamSize = 0;
+	// Difficulty points, decide the label and the reward
+	int m_Points = 0;
 	int64_t m_Money = 0;
 	int64_t m_Xp = 0;
 	// Identifies the quest in the database, so progress never carries over to a different one
@@ -69,7 +84,7 @@ class CQuestMapDifficulty
 {
 public:
 	std::string m_Name;
-	// Each tier adds QUEST_TIER_BONUS percent to the money and XP of a quest asking for it
+	// Difficulty points a finish quest asking for it gets
 	int m_Tier = 0;
 };
 
@@ -129,6 +144,8 @@ class CQuests : public CServerComponent
 	static void ConWeaponPickup(IConsole::IResult *pResult, void *pUserData);
 
 	void Roll(int64_t Period);
+	// Never repeats the modifiers and map difficulty of a finish quest rolled before NumRolled
+	bool RollFinish(std::mt19937 &Rng, int MinPoints, int NumRolled, CQuest &Quest) const;
 	void ResetSession(int ClientId);
 	void Load(int ClientId);
 	void LoadFinishedMap(int ClientId);
