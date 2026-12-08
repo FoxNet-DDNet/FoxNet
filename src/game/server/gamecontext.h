@@ -292,6 +292,7 @@ class CGameContext : public IGameServer
 		bool m_IsAfk;
 		int m_LastWhisperTo;
 		CAccountSession *m_pAccountSession = nullptr;
+		int64_t m_ActiveTicks = 0;
 	};
 
 public:

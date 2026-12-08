@@ -336,6 +336,7 @@ public:
 	int m_DieTick;
 	int m_PreviousDieTick;
 	int m_JoinTick;
+	int64_t m_ActiveTicks = 0; // FoxNet
 	int m_LastActionTick;
 	int m_TeamChangeTick;
 
@@ -453,6 +454,7 @@ public:
 	void SetAfk(bool Afk);
 	void SetInitialAfk(bool Afk);
 	bool IsAfk() const { return m_Afk; }
+	bool IsRecentlyActive() const; // FoxNet
 
 	int64_t m_LastPlaytime;
 	int64_t m_LastEyeEmote;

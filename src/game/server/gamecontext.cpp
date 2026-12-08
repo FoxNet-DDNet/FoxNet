@@ -1294,6 +1294,18 @@ bool CGameContext::IsVetoEligible(int ClientId) const
 	if(m_pController->Teams().IsPractice(GetDDRaceTeam(ClientId)))
 		return false;
 
+	// <FoxNet
+	// active players keep veto rights against votes called by newcomers
+	if(g_Config.m_SvVoteVetoActiveTime && pPlayer->IsRecentlyActive() && m_VoteCreator >= 0 && m_VoteCreator != ClientId && m_apPlayers[m_VoteCreator])
+	{
+		const int64_t TicksPerMin = (int64_t)Server()->TickSpeed() * 60;
+		const int64_t CreatorTicks = m_apPlayers[m_VoteCreator]->m_ActiveTicks;
+		if(pPlayer->m_ActiveTicks >= g_Config.m_SvVoteVetoActiveTime * TicksPerMin &&
+			CreatorTicks < g_Config.m_SvVoteVetoNewcomerTime * TicksPerMin && CreatorTicks < pPlayer->m_ActiveTicks)
+			return true;
+	}
+	// FoxNet>
+
 	const CCharacter *pCharacter = pPlayer->GetCharacter();
 	const bool LongRace = pCharacter && pCharacter->m_DDRaceState == ERaceState::STARTED &&
 			      (Server()->Tick() - pCharacter->m_StartTime) / (Server()->TickSpeed() * 60) > g_Config.m_SvVoteVetoTime;
@@ -1961,6 +1973,7 @@ bool CGameContext::OnClientDataPersist(int ClientId, void *pData)
 	pPersistent->m_IsSpectator = m_apPlayers[ClientId]->GetTeam() == TEAM_SPECTATORS;
 	pPersistent->m_IsAfk = m_apPlayers[ClientId]->IsAfk();
 	pPersistent->m_LastWhisperTo = m_apPlayers[ClientId]->m_LastWhisperTo;
+	pPersistent->m_ActiveTicks = m_apPlayers[ClientId]->m_ActiveTicks;
 	if(m_aAccounts[ClientId].m_LoggedIn)
 		pPersistent->m_pAccountSession = new CAccountSession(m_aAccounts[ClientId]);
 	return true;
@@ -2038,6 +2051,8 @@ void CGameContext::OnClientConnected(int ClientId, void *pData)
 	// FoxNet>
 
 	CreatePlayer(ClientId, StartTeam, Afk, LastWhisperTo);
+	if(pPersistentData)
+		m_apPlayers[ClientId]->m_ActiveTicks = pPersistentData->m_ActiveTicks;
 
 	SendMotd(ClientId);
 	SendSettings(ClientId);

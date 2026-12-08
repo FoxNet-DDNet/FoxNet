@@ -21,6 +21,9 @@ MACRO_CONFIG_INT(SvRandomMapVoteOnStart, sv_random_map_vote_on_start, 0, 0, 1, C
 MACRO_CONFIG_INT(SvVoteSkipPrefix, sv_vote_skip_prefix, 1, 0, 1, CFGFLAG_SERVER, "Skips Prefixes for the vote message when calling a vote")
 MACRO_CONFIG_INT(SvVoteVetoRequireRace, sv_vote_veto_require_race, 1, 0, 1, CFGFLAG_SERVER, "Only grant veto rights for a long active race, ignoring time spent connected (see sv_vote_veto_time)")
 MACRO_CONFIG_INT(SvVoteVetoMapOnly, sv_vote_veto_map_only, 0, 0, 1, CFGFLAG_SERVER, "Only allow votes that change the current map to be vetoed (see sv_vote_veto_time)")
+MACRO_CONFIG_INT(SvVoteVetoActiveTime, sv_vote_veto_active_time, 5, 0, 1000, CFGFLAG_SERVER, "Minutes of active playtime that grant veto rights against votes called by newcomers (0 = disabled)")
+MACRO_CONFIG_INT(SvVoteVetoNewcomerTime, sv_vote_veto_newcomer_time, 10, 0, 1000, CFGFLAG_SERVER, "Vote callers with less active playtime than this (minutes) count as newcomers (see sv_vote_veto_active_time)")
+MACRO_CONFIG_INT(SvVoteVetoIdleTime, sv_vote_veto_idle_time, 30, 1, 9999, CFGFLAG_SERVER, "Seconds without input after which a player stops gaining active playtime and loses newcomer veto rights")
 
 MACRO_CONFIG_INT(SvCustomVoteMenu, sv_custom_vote_menu, 1, 0, 1, CFGFLAG_SERVER, "Whether to use the custom vote menu or just show votes")
 

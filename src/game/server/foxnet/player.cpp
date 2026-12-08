@@ -59,6 +59,11 @@ void CPlayer::FoxNetPreTick()
 	HandleTelekinesis();
 }
 
+bool CPlayer::IsRecentlyActive() const
+{
+	return m_LastPlaytime >= time_get() - time_freq() * g_Config.m_SvVoteVetoIdleTime;
+}
+
 void CPlayer::FoxNetTick()
 {
 	if(!Acc()->m_LoggedIn && m_RetryAutoLogin)
@@ -79,6 +84,10 @@ void CPlayer::FoxNetTick()
 	RainbowTick();
 	if(Server()->Tick() % (Server()->TickSpeed() * 5) == 0)
 		ExpireItems();
+
+	if(!m_Afk && IsRecentlyActive() && !m_Paused && m_Team != TEAM_SPECTATORS && !GameServer()->m_pController->IsGamePaused() &&
+		!GameServer()->m_pController->Teams().IsPractice(GameServer()->GetDDRaceTeam(GetCid())))
+		m_ActiveTicks++;
 
 	if(m_Wager > Acc()->m_Money)
 		m_Wager = -1; // Invalid bet, reset it
