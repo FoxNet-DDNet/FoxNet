@@ -338,7 +338,7 @@ const constexpr float VelSmooth = 0.15f;
 const constexpr float MaxTurn = 0.6f;
 
 // Further than this and it stops chasing, it blows apart and rebuilds next to the owner
-const constexpr float MaxDistance = 2400.0f;
+const constexpr float MaxDistance = 1700.0f;
 
 // Teleport: pixels scatter from where they were, then fly back together above the owner
 const constexpr float ExplodeSeconds = 0.32f;
