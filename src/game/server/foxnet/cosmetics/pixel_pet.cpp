@@ -27,9 +27,9 @@
 const constexpr float PixelSize = 14.0f;
 // How far the head may drift off to the side before it turns, so it runs straight lines like the
 // snake instead of flipping axis every cell on a diagonal
-const constexpr float TurnSlack = 8.0f;
-// Lag past which it steps without waiting for the budget, so it can't stall a cell short
-const constexpr float CatchUpLag = 21.0f;
+const constexpr float TurnSlack = 22.0f;
+// Least budget it gains a tick, so it still crawls the last cells in once the head has stopped
+const constexpr float SettleCrawl = 2.0f;
 // Cells the head may step in one tick, enough to keep up at SprintSpeed on a diagonal
 const constexpr int MaxStepsPerTick = 8;
 
@@ -292,6 +292,8 @@ const constexpr float SwarmSpeed = 16.0f;
 const constexpr float SwarmCatchUp = 0.25f;
 // Only spins on once the head is this close to its spot on the circle
 const constexpr float SwarmOnCircle = 28.0f;
+// Turns almost every cell, a wide slack would square the circle off
+const constexpr float SwarmTurnSlack = 6.0f;
 const constexpr float SwarmMinSeconds = 4.0f;
 const constexpr float SwarmMaxSeconds = 7.0f;
 
@@ -505,6 +507,7 @@ CPixelPet::CPixelPet(CGameWorld *pGameWorld, int Owner, vec2 Pos) :
 	// Hidden until the owner has a character, then it flies in like after any respawn
 	Teleport(Pos);
 	m_Warp = EWarp::Gone;
+	RollAnimTimer();
 
 	GameWorld()->InsertEntity(this);
 }
@@ -571,7 +574,7 @@ void CPixelPet::Tick()
 	const float OwnerDistance = distance(m_HeadPos, OwnerPos);
 	if(m_SpawnCatchup && OwnerDistance <= NearRadius)
 		m_SpawnCatchup = false;
-	if(OwnerDistance > MaxDistance && !m_SpawnCatchup)
+	if(OwnerDistance > MaxDistance && !m_SpawnCatchup && m_Anim != EIdleAnim::Swarm)
 	{
 		StartWarp();
 		return;
@@ -595,7 +598,7 @@ void CPixelPet::Tick()
 	else
 	{
 		MoveHead(OwnerPos);
-		StepHead();
+		StepHead(TurnSlack);
 	}
 
 	m_Pos = m_HeadPos;
@@ -772,7 +775,7 @@ void CPixelPet::UpdateIdle(const vec2 &OwnerPos)
 			return;
 		}
 
-		if(distance(OwnerPos, AreaCenter()) <= AnimLeashRadius)
+		if(m_Anim == EIdleAnim::Swarm || distance(OwnerPos, AreaCenter()) <= AnimLeashRadius)
 		{
 			m_Idle = true;
 			return;
@@ -790,12 +793,7 @@ void CPixelPet::UpdateIdle(const vec2 &OwnerPos)
 		return;
 	}
 
-	if(!m_Idle)
-	{
-		m_RoamTicks = 0;
-		m_AnimAfterTicks = random_float(AnimAfterMinSeconds, AnimAfterMaxSeconds) * Server()->TickSpeed();
-	}
-
+	// Only counts down while idle, moving pauses it instead of starting over
 	if(m_Idle && ++m_RoamTicks >= m_AnimAfterTicks)
 	{
 		StartAnim(OwnerPos);
@@ -830,6 +828,7 @@ void CPixelPet::StartAnim(const vec2 &OwnerPos)
 		m_Anim = (EIdleAnim)Pick;
 	}
 	m_LastAnim = m_Anim;
+	RollAnimTimer();
 	// Games are laid out for the full body, it grows back on the way there
 	m_GrowTo = NormalLength;
 	m_Phase = EAnimPhase::Enter;
@@ -2190,6 +2189,13 @@ void CPixelPet::TickClock()
 		m_aSnap[i].m_GridPos = aCells[std::max(Count - 1, 0)];
 }
 
+// Wait before the next game, rolled as one starts so however it ends the count starts over
+void CPixelPet::RollAnimTimer()
+{
+	m_RoamTicks = 0;
+	m_AnimAfterTicks = random_float(AnimAfterMinSeconds, AnimAfterMaxSeconds) * Server()->TickSpeed();
+}
+
 // Already a snake, it just roams off and grows or shrinks back to its usual length on the way
 void CPixelPet::ResumeRoam(const vec2 &OwnerPos)
 {
@@ -2198,8 +2204,6 @@ void CPixelPet::ResumeRoam(const vec2 &OwnerPos)
 	m_HeadPos = m_aSnap[0].m_GridPos;
 	m_StepBudget = 0.0f;
 	m_StepDir = m_Length > 1 && !SameCell(m_aSnap[0].m_GridPos, m_aSnap[1].m_GridPos) ? m_aSnap[0].m_GridPos - m_aSnap[1].m_GridPos : vec2(0.0f, 0.0f);
-	m_RoamTicks = 0;
-	m_AnimAfterTicks = random_float(AnimAfterMinSeconds, AnimAfterMaxSeconds) * Server()->TickSpeed();
 	m_Waypoint = PickWaypoint(OwnerPos);
 	m_WaypointTick = Server()->Tick();
 }
@@ -2250,7 +2254,7 @@ void CPixelPet::TickSwarm(const vec2 &OwnerPos)
 	const float Dist = length(ToSpot);
 	m_Vel = Dist > 0.01f ? ToSpot / Dist * std::min(Dist, std::clamp(Dist * SwarmCatchUp, SwarmSpeed, SprintSpeed)) : vec2(0.0f, 0.0f);
 	m_HeadPos += m_Vel;
-	StepHead();
+	StepHead(SwarmTurnSlack);
 }
 
 // Slides the first pixels a cell toward their targets every few ticks, true once all of them are there
@@ -2421,13 +2425,13 @@ int CPixelPet::PathStep(const vec2 &Cell, const vec2 (&aDir)[4], bool AreaOnly)
 
 // Walks the head cell toward the continuous head, one orthogonal cell at a time. Every cell it
 // leaves is handed down the body, so neighbours are always one step apart and the chain cannot split
-void CPixelPet::StepHead()
+void CPixelPet::StepHead(float Slack)
 {
 	const float Half = PixelSize * 0.5f;
 
 	// Grid moves are Manhattan, so that is the distance it pays for. Spending a cell per step keeps
 	// an even rhythm instead of two axes crossing their edge in the same tick and doubling up
-	m_StepBudget = std::min(m_StepBudget + std::abs(m_Vel.x) + std::abs(m_Vel.y), PixelSize * MaxStepsPerTick);
+	m_StepBudget = std::min(m_StepBudget + std::max(std::abs(m_Vel.x) + std::abs(m_Vel.y), SettleCrawl), PixelSize * MaxStepsPerTick);
 
 	for(int Step = 0; Step < MaxStepsPerTick; Step++)
 	{
@@ -2441,7 +2445,8 @@ void CPixelPet::StepHead()
 			break;
 		}
 
-		if(m_StepBudget < PixelSize && std::max(std::abs(Delta.x), std::abs(Delta.y)) < CatchUpLag)
+		// Past the slack plus a cell it steps without waiting for the budget, so drifting sideways isn't lagging
+		if(m_StepBudget < PixelSize && std::max(std::abs(Delta.x), std::abs(Delta.y)) < Slack + PixelSize)
 			break;
 
 		const vec2 AlongX = vec2(Delta.x >= 0.0f ? PixelSize : -PixelSize, 0.0f);
@@ -2454,7 +2459,7 @@ void CPixelPet::StepHead()
 			const bool AlongXDir = m_StepDir.x != 0.0f;
 			const float Ahead = dot(Delta, m_StepDir) / PixelSize;
 			const float Side = std::abs(AlongXDir ? Delta.y : Delta.x);
-			if(Ahead >= Half && Side < TurnSlack)
+			if(Ahead >= Half && Side < Slack)
 				PreferX = AlongXDir;
 		}
 
@@ -2507,7 +2512,7 @@ void CPixelPet::StepHead()
 	// Keep the continuous head leashed to its cell, otherwise it runs ahead while blocked
 	// and the chain bursts several cells in one tick once it's free. Wider than the slack, or it never turns
 	const vec2 Cell = m_aSnap[0].m_GridPos;
-	const float Leash = TurnSlack + PixelSize;
+	const float Leash = Slack + PixelSize;
 	m_HeadPos.x = std::clamp(m_HeadPos.x, Cell.x - Leash, Cell.x + Leash);
 	m_HeadPos.y = std::clamp(m_HeadPos.y, Cell.y - Leash, Cell.y + Leash);
 }

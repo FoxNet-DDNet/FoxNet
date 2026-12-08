@@ -286,6 +286,7 @@ private:
 	int PickSwarmTarget();
 	void TickSwarm(const vec2 &OwnerPos);
 	void ResumeRoam(const vec2 &OwnerPos);
+	void RollAnimTimer();
 	bool Hidden() const;
 	template<typename FTarget>
 	bool SlideBody(int Count, FTarget &&Target, bool XFirst, int StepTicks);
@@ -298,7 +299,7 @@ private:
 
 	bool Occupied(const vec2 &Cell);
 	int PathStep(const vec2 &Cell, const vec2 (&aDir)[4], bool AreaOnly = false);
-	void StepHead();
+	void StepHead(float Slack);
 	void Advance(const vec2 &Cell);
 	void Place(const vec2 &Head, const vec2 &TailStep);
 
