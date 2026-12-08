@@ -250,7 +250,7 @@ void CAccounts::ConGiveMoney(IConsole::IResult *pResult, void *pUserData)
 		return;
 
 	const int64_t Amount = pResult->GetInteger64(1);
-	pPlayer->GiveMoney(Amount, false);
+	pPlayer->GiveMoney(Amount, false, false, false);
 	log_info("account", "Gave %" PRId64 " Money to player %s", Amount, pSelf->Server()->ClientName(ClientId));
 }
 

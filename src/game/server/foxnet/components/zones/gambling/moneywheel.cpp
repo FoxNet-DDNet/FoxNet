@@ -533,7 +533,7 @@ void CMoneyWheelZone::EvaluateBet(int ClientId, bool Silent)
 		CPlayer *pPlayer = GameServer()->m_apPlayers[ClientId];
 		if(pPlayer && pPlayer->Acc()->m_LoggedIn)
 		{
-			pPlayer->GiveMoney(saturating_mul(m_aClients[ClientId].m_UsedWager, s_aOptions[WinningOption].m_Multiplier), false, Silent);
+			pPlayer->GiveMoney(saturating_mul(m_aClients[ClientId].m_UsedWager, s_aOptions[WinningOption].m_Multiplier), false, Silent, false);
 			GameServer()->m_Quests.OnCasinoWin(ClientId, ECasinoGame::MONEY_WHEEL);
 		}
 	}

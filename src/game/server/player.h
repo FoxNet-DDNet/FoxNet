@@ -562,7 +562,8 @@ public:
 	void GiveXP(int64_t Amount, const char *pMessage = "", bool Multiplier = true);
 	bool CheckLevelUp(bool Silent = false);
 
-	void GiveMoney(int64_t Amount, bool Multiplier = true, bool Silent = false);
+	// Distracting money text is hidden for players who opted out
+	void GiveMoney(int64_t Amount, bool Multiplier = true, bool Silent = false, bool Distracting = true);
 	// Clamps at zero and always succeeds, so it is for penalties and
 	// corrections only. A purchase or a bet must use TrySpendMoney, which lets
 	// the database refuse it instead of handing something over unpaid.

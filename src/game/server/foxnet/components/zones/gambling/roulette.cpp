@@ -468,7 +468,7 @@ void CRouletteZone::EvaluateBet(int ClientId, bool Silent)
 	{
 		if(PayoutMultiplier > 0)
 		{
-			pPlayer->GiveMoney(saturating_mul(Amount, PayoutMultiplier), false, Silent);
+			pPlayer->GiveMoney(saturating_mul(Amount, PayoutMultiplier), false, Silent, false);
 			GameServer()->m_Quests.OnCasinoWin(ClientId, ECasinoGame::ROULETTE);
 		}
 	}

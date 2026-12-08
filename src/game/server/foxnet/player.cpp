@@ -155,7 +155,8 @@ void CPlayer::LootBoxTick()
 
 	if(CCharacter *pChr = GetCharacter())
 	{
-		const CClientMask Mask = pChr->TeamMask() & GameServer()->DistractionMask();
+		CClientMask Mask = pChr->TeamMask() & GameServer()->DistractionMask();
+		Mask.set(m_ClientId);
 		GameServer()->CreateDeath(pChr->GetPos(), m_ClientId, Mask);
 		GameServer()->CreateSound(pChr->GetPos(), SOUND_WEAPON_SWITCH, Mask);
 	}
@@ -420,7 +421,7 @@ bool CPlayer::CheckLevelUp(bool Silent)
 	return LeveledUp;
 }
 
-void CPlayer::GiveMoney(int64_t Amount, bool Multiplier, bool Silent)
+void CPlayer::GiveMoney(int64_t Amount, bool Multiplier, bool Silent, bool Distracting)
 {
 	if(!Acc()->m_LoggedIn)
 		return;
@@ -449,7 +450,8 @@ void CPlayer::GiveMoney(int64_t Amount, bool Multiplier, bool Silent)
 		char aText[24];
 		str_format(aText, sizeof(aText), "%c%" PRId64, PlusMinus, AppliedAmount >= 0 ? AppliedAmount : -AppliedAmount);
 		CProjectileText *pText = new CProjectileText(pChr->GameWorld(), MultiMapIdx(), GetCid(), Pos, 100, aText, WEAPON_HAMMER); // NOLINT(clang-analyzer-unix.Malloc)
-		pText->m_Mask &= GameServer()->DistractionMask();
+		if(Distracting)
+			pText->m_Mask &= GameServer()->DistractionMask();
 		pChr->SetEmote(AppliedAmount >= 0 ? EMOTE_HAPPY : EMOTE_PAIN, Server()->Tick() + 75);
 	}
 
