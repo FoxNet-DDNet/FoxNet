@@ -945,7 +945,7 @@ void CCharacter::RemoveNinja()
 	m_Core.m_Ninja.m_OldVelAmount = 0;
 	m_Core.m_aWeapons[WEAPON_NINJA].m_Got = false;
 	m_Core.m_aWeapons[WEAPON_NINJA].m_Ammo = 0;
-	SetActiveWeapon(m_Core.m_ActiveWeapon);
+	SetActiveWeapon(m_LastWeapon);
 
 	SetWeapon(m_Core.m_ActiveWeapon);
 }
