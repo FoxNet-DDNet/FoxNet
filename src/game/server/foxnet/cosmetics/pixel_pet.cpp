@@ -263,6 +263,8 @@ const constexpr int ClockColonX = 8;
 const constexpr int ClockHoldTicks = 75;
 const constexpr int ClockSlideTicks = 4;
 const constexpr int ClockSlide = ClockTextWidth - ClockWidth;
+// Ticks a cell for the clock being laid down once the body is in place
+const constexpr int ClockLayTicks = 2;
 const constexpr int ClockCycleTicks = 2 * (ClockHoldTicks + ClockSlide * ClockSlideTicks);
 const constexpr int ClockCycles = 2;
 static const int s_aClockDigitX[] = {0, 4, 10, 14};
@@ -2108,9 +2110,9 @@ void CPixelPet::TickTetris()
 
 bool CPixelPet::ClockPixel(int Col, int Row) const
 {
-	// Colon blinks every half second
+	// Colon blinks every half second, held on while the clock is still being laid down
 	if(Col == ClockColonX)
-		return (Row == 1 || Row == 3) && (m_AnimTicks / (SERVER_TICK_SPEED / 2)) % 2 == 0;
+		return (Row == 1 || Row == 3) && (m_Phase == EAnimPhase::Intro || (m_AnimTicks / (SERVER_TICK_SPEED / 2)) % 2 == 0);
 	for(int i = 0; i < 4; i++)
 	{
 		const int x = Col - s_aClockDigitX[i];
@@ -2138,9 +2140,10 @@ int CPixelPet::ClockCells(vec2 *pOut, int Max) const
 			Offset = ClockSlide - (Tick - ClockHoldTicks * 2 - Slide) / ClockSlideTicks;
 	}
 
+	// Column by column, so the body ends up on the left edge and the rest is laid down across
 	int Count = 0;
-	for(int y = 0; y < ClockHeight; y++)
-		for(int x = 0; x < ClockWidth && Count < Max; x++)
+	for(int x = 0; x < ClockWidth; x++)
+		for(int y = 0; y < ClockHeight && Count < Max; y++)
 			if(ClockPixel(Offset + x, y))
 				pOut[Count++] = vec2(m_AreaMin.x + x, m_AreaMin.y + y) * PixelSize;
 	return Count;
@@ -2151,13 +2154,26 @@ void CPixelPet::TickClock()
 	m_HeadPos = AreaCenter();
 	vec2 aCells[MaxSnapIds];
 	int Count = ClockCells(aCells, MaxSnapIds);
+	const int Extra = std::clamp(Count - NormalLength, 0, MaxExtras);
 
-	// The body walks onto the hours, spare pixels pile onto its last cell, the rest shows up once it's there
+	// The body walks onto the left edge, then the rest of the clock is laid down a cell at a time behind it
 	if(m_Phase == EAnimPhase::Intro)
 	{
 		auto Target = [&](int Index) { return aCells[std::min(Index, Count - 1)]; };
-		if(!SlideBody(NormalLength, Target, true, SetupStepTicks))
+		const bool Walked = SlideBody(NormalLength, Target, true, SetupStepTicks);
+		if(Walked && m_AnimTicks % ClockLayTicks == 0)
+			m_BricksShown = std::min(m_BricksShown + 1, Extra);
+
+		m_Bricks = 0;
+		for(int i = 0; i < m_BricksShown; i++)
+		{
+			m_aBrickPos[i] = aCells[NormalLength + i];
+			m_Bricks |= 1u << i;
+		}
+
+		if(!Walked || m_BricksShown < Extra)
 			return;
+
 		m_Length = NormalLength;
 		m_Phase = EAnimPhase::Play;
 		m_AnimTicks = 0;
