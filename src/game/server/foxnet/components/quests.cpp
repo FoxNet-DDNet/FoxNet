@@ -41,7 +41,7 @@ static constexpr int MAX_FINISH_QUESTS = 2;
 
 // Per point: how often a quest with that many points rolls, and what it pays
 static const int s_aPointWeights[MAX_QUEST_POINTS + 1] = {1000, 750, 563, 422, 316, 237, 178, 133, 100, 75, 56, 42, 32};
-static const int64_t s_aPointMoney[MAX_QUEST_POINTS + 1] = {5000, 7000, 9000, 10000, 14000, 18000, 20000, 31000, 42000, 52000, 63000, 74000, 85000};
+static const int64_t s_aPointMoney[MAX_QUEST_POINTS + 1] = {2500, 3500, 5000, 7000, 9000, 11000, 13000, 15000, 18000, 21000, 30000, 35000, 40000};
 static const int64_t s_aPointXp[MAX_QUEST_POINTS + 1] = {30, 40, 50, 60, 80, 100, 120, 160, 200, 240, 280, 320, 360};
 // Lowest points of each label, Extreme has no upper end
 static const int s_aDifficultyPoints[NUM_QUEST_DIFFICULTIES] = {0, 3, 6, 9};
