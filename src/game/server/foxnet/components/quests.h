@@ -130,6 +130,8 @@ class CQuests : public CServerComponent
 	bool m_StatsPending = false;
 	CQuest m_aQuests[NUM_DAILY_QUESTS];
 	std::vector<CQuestMapDifficulty> m_vMapDifficulties;
+	// Map difficulties whose finishes never count for finish quests
+	std::vector<std::string> m_vExcludedDifficulties;
 	int m_aNextDbTick[MAX_CLIENTS] = {};
 	CRun m_aRuns[MAX_CLIENTS];
 	EFinishedMap m_aFinishedMap[MAX_CLIENTS] = {};
@@ -141,6 +143,9 @@ class CQuests : public CServerComponent
 	static void ConQuests(IConsole::IResult *pResult, void *pUserData);
 	static void ConAddDifficulty(IConsole::IResult *pResult, void *pUserData);
 	static void ConClearDifficulties(IConsole::IResult *pResult, void *pUserData);
+	static void ConExcludeDifficulty(IConsole::IResult *pResult, void *pUserData);
+	static void ConClearExcludedDifficulties(IConsole::IResult *pResult, void *pUserData);
+	bool IsExcludedDifficulty(const char *pDifficulty) const;
 	static void ConWeaponPickup(IConsole::IResult *pResult, void *pUserData);
 
 	void Roll(int64_t Period);
@@ -170,6 +175,9 @@ public:
 
 	// Kept across map reloads by CGameContext::Clear, the component itself is rebuilt
 	std::vector<CQuestMapDifficulty> &MapDifficulties() { return m_vMapDifficulties; }
+	std::vector<std::string> &ExcludedDifficulties() { return m_vExcludedDifficulties; }
+	// "(excluded: Easy, Main)" for a finish quest the excluded difficulties apply to, empty otherwise
+	void FormatExcluded(const CQuest &Quest, char *pBuf, int Size) const;
 
 	void AddProgress(int ClientId, EQuestType Type, int64_t Amount = 1);
 	void OnLogin(int ClientId);

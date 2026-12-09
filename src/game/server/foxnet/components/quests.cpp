@@ -574,6 +574,8 @@ void CQuests::OnConsoleInit()
 	Console()->Register("weaponpickup", "", CFGFLAG_CHAT, ConWeaponPickup, this, "Toggle picking up weapons");
 	Console()->Register("quests_add_difficulty", "s[difficulty] ?i[tier]", CFGFLAG_SERVER, ConAddDifficulty, this, "Add a map difficulty finish quests may ask for, as named in the maps table, the tier is its difficulty points");
 	Console()->Register("quests_clear_difficulties", "", CFGFLAG_SERVER, ConClearDifficulties, this, "Clear the map difficulties finish quests may ask for");
+	Console()->Register("quests_exclude_difficulty", "s[difficulty]", CFGFLAG_SERVER, ConExcludeDifficulty, this, "Finishing a map of this difficulty, as named in the maps table, never counts for finish quests");
+	Console()->Register("quests_clear_excluded_difficulties", "", CFGFLAG_SERVER, ConClearExcludedDifficulties, this, "Clear the map difficulties finish quests ignore");
 }
 
 void CQuests::ConAddDifficulty(IConsole::IResult *pResult, void *pUserData)
@@ -603,6 +605,45 @@ void CQuests::ConClearDifficulties(IConsole::IResult *pResult, void *pUserData)
 	pSelf->m_vMapDifficulties.clear();
 	if(pSelf->m_Period >= 0)
 		pSelf->m_RerollPending = true;
+}
+
+void CQuests::ConExcludeDifficulty(IConsole::IResult *pResult, void *pUserData)
+{
+	CQuests *pSelf = (CQuests *)pUserData;
+	pSelf->m_vExcludedDifficulties.emplace_back(pResult->GetString(0));
+	if(pSelf->m_Period >= 0)
+		pSelf->m_RerollPending = true;
+}
+
+void CQuests::ConClearExcludedDifficulties(IConsole::IResult *pResult, void *pUserData)
+{
+	CQuests *pSelf = (CQuests *)pUserData;
+	pSelf->m_vExcludedDifficulties.clear();
+	if(pSelf->m_Period >= 0)
+		pSelf->m_RerollPending = true;
+}
+
+void CQuests::FormatExcluded(const CQuest &Quest, char *pBuf, int Size) const
+{
+	pBuf[0] = '\0';
+	if(Quest.m_Type != EQuestType::FINISH || (Quest.m_Modifiers & FINISH_MOD_NEW) || Quest.m_MapDifficulty >= 0 || m_vExcludedDifficulties.empty())
+		return;
+	str_copy(pBuf, "(excluded: ", Size);
+	for(size_t i = 0; i < m_vExcludedDifficulties.size(); i++)
+	{
+		if(i > 0)
+			str_append(pBuf, ", ", Size);
+		str_append(pBuf, m_vExcludedDifficulties[i].c_str(), Size);
+	}
+	str_append(pBuf, ")", Size);
+}
+
+bool CQuests::IsExcludedDifficulty(const char *pDifficulty) const
+{
+	for(const std::string &Excluded : m_vExcludedDifficulties)
+		if(str_comp_nocase(Excluded.c_str(), pDifficulty) == 0)
+			return true;
+	return false;
 }
 
 void CQuests::Roll(int64_t Period)
@@ -706,6 +747,8 @@ bool CQuests::RollFinish(std::mt19937 &Rng, int MinPoints, int NumRolled, CQuest
 	for(int MapDifficulty = -1; MapDifficulty < (int)m_vMapDifficulties.size(); MapDifficulty++)
 	{
 		const bool HasMap = MapDifficulty >= 0;
+		if(HasMap && IsExcludedDifficulty(m_vMapDifficulties[MapDifficulty].m_Name.c_str()))
+			continue;
 		const int Tier = HasMap ? m_vMapDifficulties[MapDifficulty].m_Tier : 0;
 		for(int Modifiers = 0; Modifiers < (1 << NUM_FINISH_MODIFIERS); Modifiers++)
 		{
@@ -1370,6 +1413,8 @@ void CQuests::OnRaceFinish(int ClientId)
 		return;
 
 	const char *pMapDifficulty = GameServer()->m_MapInfoCache.m_aServer;
+	// A map never finished before is fine whatever its difficulty
+	const bool Excluded = IsExcludedDifficulty(pMapDifficulty);
 
 	for(int Slot = 0; Slot < NUM_DAILY_QUESTS; Slot++)
 	{
@@ -1382,6 +1427,8 @@ void CQuests::OnRaceFinish(int ClientId)
 			continue;
 
 		const int Mods = Quest.m_Modifiers;
+		if(Excluded && !(Mods & FINISH_MOD_NEW))
+			continue;
 		const bool InTeam = Team != TEAM_FLOCK && Team != TEAM_SUPER;
 		bool Done = true;
 		if(Mods & FINISH_MOD_NEW)

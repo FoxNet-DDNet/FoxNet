@@ -1569,6 +1569,17 @@ void CVoteMenu::PrepareQuests(int ClientId)
 			free((void *)pLine);
 		}
 
+		Quests.FormatExcluded(Quest, aQuest, sizeof(aQuest));
+		if(aQuest[0])
+		{
+			StrWrapQuest(aQuest, MAX_VOTE_LENGTH);
+			for(const char *pLine : StrSplit(aQuest, '\n'))
+			{
+				AddVoteText(pLine, EPrefix::LONG_LINE);
+				free((void *)pLine);
+			}
+		}
+
 		if(!Tracked)
 			str_copy(aBuf, "╰ Loading progress...");
 		else if(Claimed)

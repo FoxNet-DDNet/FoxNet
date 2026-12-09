@@ -231,6 +231,7 @@ void CGameContext::Clear()
 	std::deque<std::unique_ptr<CMultiMaps>> vMultiMaps = std::move(m_vMultiMaps);
 	CShop Shop = m_Shop;
 	std::vector<CQuestMapDifficulty> vQuestMapDifficulties = m_Quests.MapDifficulties();
+	std::vector<std::string> vQuestExcludedDifficulties = m_Quests.ExcludedDifficulties();
 	bool InitedRandMap = m_InitRandomMap;
 	std::vector<std::string> vRandomMapSizes = std::move(m_vRandomMapSizes);
 	CBoostData BoostData = m_BoostData;
@@ -257,6 +258,7 @@ void CGameContext::Clear()
 	m_vMultiMaps = std::move(vMultiMaps);
 	m_Shop = Shop;
 	m_Quests.MapDifficulties() = std::move(vQuestMapDifficulties);
+	m_Quests.ExcludedDifficulties() = std::move(vQuestExcludedDifficulties);
 	m_InitRandomMap = InitedRandMap;
 	m_vRandomMapSizes = std::move(vRandomMapSizes);
 	m_vpComponents = std::move(vComponents);
