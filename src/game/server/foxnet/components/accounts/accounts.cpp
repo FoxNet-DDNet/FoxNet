@@ -1995,33 +1995,33 @@ void CAccounts::SendDailyRewardMail(const char *pUsername, int64_t Streak)
 static const CAdventDay g_aAdventDays[ADVENT_MAX_DAYS] = {
 	{1500, 3000, 10, 15, 1, EItemRarity::Common, EItemRarity::Common},
 	{2000, 3500, 10, 18, 1, EItemRarity::Common, EItemRarity::Common},
-	{2500, 3000, 11, 22, 2, EItemRarity::Common, EItemRarity::Uncommon},
+	{2500, 3000, 11, 22, 1, EItemRarity::Common, EItemRarity::Uncommon},
 	{3000, 4500, 12, 25, 1, EItemRarity::Common, EItemRarity::Common},
-	{3000, 4000, 13, 27, 2, EItemRarity::Common, EItemRarity::Uncommon},
-	{4000, 5500, 14, 29, 2, EItemRarity::Common, EItemRarity::Uncommon},
+	{3000, 4000, 13, 27, 1, EItemRarity::Common, EItemRarity::Uncommon},
+	{4000, 5500, 14, 29, 1, EItemRarity::Common, EItemRarity::Uncommon},
 	{8000, 12000, 25, 60, 2, EItemRarity::Uncommon, EItemRarity::Rare}, // 7
 	{3000, 6500, 15, 30, 1, EItemRarity::Common, EItemRarity::Uncommon},
 	{3000, 6000, 16, 31, 2, EItemRarity::Uncommon, EItemRarity::Rare},
 	{3000, 7000, 17, 33, 2, EItemRarity::Rare, EItemRarity::Rare},
 	{3000, 7500, 18, 35, 2, EItemRarity::Rare, EItemRarity::Rare},
-	{3500, 8000, 20, 38, 3, EItemRarity::Rare, EItemRarity::Epic},
-	{3500, 8250, 22, 41, 2, EItemRarity::Epic, EItemRarity::Epic},
+	{3500, 8000, 20, 38, 1, EItemRarity::Rare, EItemRarity::Epic},
+	{3500, 8250, 22, 41, 1, EItemRarity::Epic, EItemRarity::Epic},
 	{3500, 8500, 24, 44, 2, EItemRarity::Rare, EItemRarity::Epic},
-	{4000, 9000, 26, 47, 3, EItemRarity::Rare, EItemRarity::Epic},
-	{4000, 9250, 28, 50, 2, EItemRarity::Epic, EItemRarity::Epic},
-	{4000, 9500, 30, 53, 3, EItemRarity::Epic, EItemRarity::Epic},
-	{4000, 8500, 32, 56, 3, EItemRarity::Rare, EItemRarity::Mythic},
-	{5000, 9500, 34, 59, 2, EItemRarity::Epic, EItemRarity::Mythic},
-	{7500, 15000, 36, 62, 3, EItemRarity::Epic, EItemRarity::Mythic},
-	{10000, 15000, 38, 65, 3, EItemRarity::Epic, EItemRarity::Mythic},
-	{10000, 35000, 40, 68, 3, EItemRarity::Mythic, EItemRarity::Mythic},
-	{25000, 65000, 45, 75, 3, EItemRarity::Epic, EItemRarity::Legendary},
-	{50000, 100000, 80, 125, 4, EItemRarity::Mythic, EItemRarity::Legendary},
+	{4000, 9000, 26, 47, 1, EItemRarity::Rare, EItemRarity::Epic},
+	{4000, 9250, 28, 50, 1, EItemRarity::Epic, EItemRarity::Epic},
+	{4000, 9500, 30, 53, 1, EItemRarity::Epic, EItemRarity::Epic},
+	{4000, 8500, 32, 56, 2, EItemRarity::Rare, EItemRarity::Mythic},
+	{5000, 9500, 34, 59, 1, EItemRarity::Epic, EItemRarity::Mythic},
+	{7500, 15000, 36, 62, 1, EItemRarity::Epic, EItemRarity::Mythic},
+	{10000, 15000, 38, 65, 1, EItemRarity::Epic, EItemRarity::Mythic},
+	{10000, 35000, 40, 68, 2, EItemRarity::Mythic, EItemRarity::Mythic},
+	{25000, 65000, 45, 75, 2, EItemRarity::Epic, EItemRarity::Legendary},
+	{50000, 100000, 80, 125, 2, EItemRarity::Mythic, EItemRarity::Legendary},
 };
 
 // Every calendar item lasts two months. Widen the unit range to roll a duration
 // per item instead, or move this into CAdventDay to vary it by day.
-static constexpr CRewardDuration ADVENT_ITEM_DURATION = {2, 2, 30};
+static constexpr CRewardDuration ADVENT_ITEM_DURATION = {1, 1, 30};
 
 // Stable generator for one account's day. The username is in the seed, so the
 // ranges above land somewhere different for everyone, and the same place twice.
