@@ -33,6 +33,8 @@ static constexpr int MAP_DIFFICULTY_WEIGHT = 15;
 static constexpr int MAX_QUEST_POINTS = 12;
 // Every day has at least one quest with this many points
 static constexpr int GUARANTEED_POINTS = 3;
+// Finishing a map is never easy, finish quests start at this many points before extra maps
+static constexpr int MIN_FINISH_POINTS = 3;
 // Freeze and no-ground modifiers never come with a map difficulty above this tier
 static constexpr int MAX_STRICT_QUEST_TIER = 3;
 static constexpr int MAX_FINISH_MODIFIERS = 3;
@@ -45,8 +47,8 @@ static const int64_t s_aPointMoney[MAX_QUEST_POINTS + 1] = {2500, 3500, 5000, 70
 static const int64_t s_aPointXp[MAX_QUEST_POINTS + 1] = {30, 40, 50, 60, 80, 100, 120, 160, 200, 240, 280, 320, 360};
 // Lowest points of each label, Extreme has no upper end
 static const int s_aDifficultyPoints[NUM_QUEST_DIFFICULTIES] = {0, 3, 6, 9};
-// Points per EFinishModifier bit, freezes are worth 1 to 3 depending on how many are allowed
-static const int s_aModifierPoints[NUM_FINISH_MODIFIERS] = {3, 4, 0, 3, 2, 1};
+// Points per EFinishModifier bit, freezes and team size get theirs from their level
+static const int s_aModifierPoints[NUM_FINISH_MODIFIERS] = {3, 4, 0, 3, 2, 0};
 // Stored in the lifetime stats, never rename one
 static const char *const s_apModifierKeys[NUM_FINISH_MODIFIERS] = {"finish_new", "finish_no_ground", "finish_freezes", "finish_no_weapons", "finish_solo_team", "finish_team"};
 
@@ -79,7 +81,9 @@ static const CQuestDef g_aQuestDefs[] = {
 
 // "Frozen at most" counts per point, 1 to 3
 static const CQuestRange s_aFreezeRanges[3] = {{12, 15, 1}, {6, 9, 1}, {2, 5, 1}};
-static const CQuestRange s_TeamSizeRange = {2, 6, 1};
+// "In a team of at least" sizes per point, 1 to 4
+static const CQuestRange s_aTeamSizeRanges[] = {{2, 2, 1}, {3, 3, 1}, {4, 4, 1}, {5, 6, 1}};
+constexpr int NUM_TEAM_LEVELS = (int)std::size(s_aTeamSizeRanges);
 
 static bool CasinoGameEnabled(ECasinoGame Game)
 {
@@ -737,6 +741,7 @@ bool CQuests::RollFinish(std::mt19937 &Rng, int MinPoints, int NumRolled, CQuest
 		int m_Modifiers;
 		int m_Target;
 		int m_FreezeLevel;
+		int m_TeamLevel;
 		int m_Points;
 		uint64_t m_Weight;
 	};
@@ -772,18 +777,22 @@ bool CQuests::RollFinish(std::mt19937 &Rng, int MinPoints, int NumRolled, CQuest
 				if(Modifiers & (1 << i))
 					Fixed += s_aModifierPoints[i];
 			const bool Freezes = Modifiers & FINISH_MOD_FREEZES;
+			const bool Team = Modifiers & FINISH_MOD_TEAM;
 			const int MaxTarget = Modifiers == 0 ? 3 : 1;
 			for(int Target = 1; Target <= MaxTarget; Target++)
 			{
 				for(int Level = Freezes ? 1 : 0; Level <= (Freezes ? 3 : 0); Level++)
 				{
-					const int Points = Fixed + Target - 1 + Level;
-					if(Points < MinPoints || Points > MAX_QUEST_POINTS)
-						continue;
-					uint64_t Weight = s_aPointWeights[Points];
-					Weight *= HasMap && !(Modifiers & FINISH_MOD_NO_GROUND) ? MAP_DIFFICULTY_WEIGHT : 100;
-					vOptions.push_back({MapDifficulty, Modifiers, Target, Level, Points, Weight});
-					vWeights.push_back(Weight);
+					for(int TeamLevel = Team ? 1 : 0; TeamLevel <= (Team ? NUM_TEAM_LEVELS : 0); TeamLevel++)
+					{
+						const int Points = std::max(Fixed + Level + TeamLevel, MIN_FINISH_POINTS) + Target - 1;
+						if(Points < MinPoints || Points > MAX_QUEST_POINTS)
+							continue;
+						uint64_t Weight = s_aPointWeights[Points];
+						Weight *= HasMap && !(Modifiers & FINISH_MOD_NO_GROUND) ? MAP_DIFFICULTY_WEIGHT : 100;
+						vOptions.push_back({MapDifficulty, Modifiers, Target, Level, TeamLevel, Points, Weight});
+						vWeights.push_back(Weight);
+					}
 				}
 			}
 		}
@@ -798,8 +807,8 @@ bool CQuests::RollFinish(std::mt19937 &Rng, int MinPoints, int NumRolled, CQuest
 	Quest.m_Points = pOption->m_Points;
 	if(pOption->m_FreezeLevel > 0)
 		Quest.m_MaxFreezes = (int)RollRange(Rng, s_aFreezeRanges[pOption->m_FreezeLevel - 1]);
-	if(pOption->m_Modifiers & FINISH_MOD_TEAM)
-		Quest.m_MinTeamSize = (int)RollRange(Rng, s_TeamSizeRange);
+	if(pOption->m_TeamLevel > 0)
+		Quest.m_MinTeamSize = (int)RollRange(Rng, s_aTeamSizeRanges[pOption->m_TeamLevel - 1]);
 	return true;
 }
 
