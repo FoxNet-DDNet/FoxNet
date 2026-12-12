@@ -805,10 +805,13 @@ void IGameController::DoTeamChange(CPlayer *pPlayer, int Team, bool DoChatMsg)
 	if(Team == pPlayer->GetTeam())
 		return;
 
-	if(!GameServer()->PlayerAccountEligible(pPlayer->GetCid()) && !pPlayer->Acc()->m_LoggedIn)
+	if(Team != TEAM_SPECTATORS && !GameServer()->PlayerAccountEligible(pPlayer->GetCid()))
 	{
-		pPlayer->SendChat("In order to play you need to login");
-		pPlayer->SendChat("Use /register if you don't have an account");
+		if(!pPlayer->Acc()->m_LoggedIn)
+		{
+			pPlayer->SendChat("In order to play you need to login");
+			pPlayer->SendChat("Use /register if you don't have an account");
+		}
 		return;
 	}
 
