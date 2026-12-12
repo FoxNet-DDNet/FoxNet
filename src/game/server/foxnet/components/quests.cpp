@@ -105,6 +105,28 @@ static bool QuestTypeEnabled(EQuestType Type)
 	}
 }
 
+// Solid tiles or a stopper under the feet, moving tiles don't count and neither does ground inside freeze
+static bool OnSafeGround(CCharacter *pChr)
+{
+	const CCollision *pCollision = pChr->Collision();
+	const vec2 Pos = pChr->GetPos();
+	const float Size = pChr->GetProximityRadius();
+
+	const int MapIndex = pCollision->GetMapIndex(Pos);
+	const int Tile = pCollision->GetTileIndex(MapIndex);
+	const int FrontTile = pCollision->GetFrontTileIndex(MapIndex);
+	if(Tile == TILE_FREEZE || Tile == TILE_DFREEZE || FrontTile == TILE_FREEZE || FrontTile == TILE_DFREEZE)
+		return false;
+
+	const auto SolidAt = [&](float x, float y) {
+		const int Index = pCollision->GetTile(round_to_int(x), round_to_int(y));
+		return Index == TILE_SOLID || Index == TILE_NOHOOK;
+	};
+	if(SolidAt(Pos.x + Size / 2, Pos.y + Size / 2 + 5) || SolidAt(Pos.x - Size / 2, Pos.y + Size / 2 + 5))
+		return true;
+	return (pCollision->GetMoveRestrictions(Pos + vec2(0, Size / 2 + 4), 0.0f) & CANTMOVE_DOWN) != 0;
+}
+
 static bool HasAnyWeapon(const CCharacter *pChr)
 {
 	if(pChr->GetActiveWeapon() != WEAPON_NONE)
@@ -850,7 +872,7 @@ void CQuests::FormatQuest(const CQuest &Quest, char *pBuf, int Size) const
 		if(Quest.m_Modifiers & FINISH_MOD_NEW)
 			AddClause("you haven't finished before");
 		if(Quest.m_Modifiers & FINISH_MOD_NO_GROUND)
-			AddClause("without touching the ground");
+			AddClause("without touching any platforms");
 		if(Quest.m_Modifiers & FINISH_MOD_FREEZES)
 		{
 			if(Quest.m_MaxFreezes == 0)
@@ -1391,7 +1413,7 @@ void CQuests::OnPostTick()
 		Run.m_WasFrozen = Frozen;
 
 		// The ground the start line sits on is free, only landing after the first time in the air counts
-		const bool Grounded = pChr->IsGrounded() || pChr->Collision()->IsOnGround(pChr->GetPos(), pChr->GetProximityRadius());
+		const bool Grounded = OnSafeGround(pChr);
 		if(!Grounded)
 			Run.m_LeftGround = true;
 		else if(Run.m_LeftGround)
