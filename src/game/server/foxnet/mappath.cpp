@@ -104,6 +104,15 @@ static constexpr int gs_GrenadeLaunchReach = 50;
 // taken where walking would do
 static constexpr int gs_GrenadeLaunchCost = 20 * gs_StepCost;
 
+// How far from a checkpoint tile a checkpoint teleporter counts as its pair, and for how many of
+// those steps freeze may be crossed. Same as the client's.
+static constexpr int gs_TrapReach = 8;
+static constexpr int gs_TrapCarry = 2;
+// What taking a checkpoint teleporter costs, in freeze crossings
+static constexpr int gs_TrapDeathFreezes = 20;
+// The client's state budget for its checkpoint dimension
+static constexpr int64_t gs_TrapMaxStates = 16 * 1024 * 1024;
+
 // How many of the tee's flags the search tracks at most, a grenade and door switches together.
 // Each one doubles the search, so this is a cap on how much a map with a lot of switches can ask
 // for; the doors past it are left open. See CGrid::m_FlagStates.
@@ -247,6 +256,8 @@ bool CMapPath::BuildGrid(const CCollision *pCollision, int FreezePenalty, int Te
 	std::unordered_map<int, std::vector<int>> Exits;
 	// And the checkpoint teleporters' exits, by their checkpoint number
 	std::map<int, std::vector<int>> CheckOuts;
+	std::vector<std::pair<int, int>> Checks;
+	std::map<int, std::vector<int>> TimeCheckpoints;
 
 	std::vector<unsigned char> vRaw(Cells, 0);
 	for(int Cell = 0; Cell < Cells; Cell++)
@@ -286,6 +297,8 @@ bool CMapPath::BuildGrid(const CCollision *pCollision, int FreezePenalty, int Te
 				Info |= TILEINFO_TELEIN;
 			else if(Type == TILE_TELECHECKIN || Type == TILE_TELECHECKINEVIL)
 				Info |= TILEINFO_TELECHECKIN;
+			else if(Type == TILE_TELECHECK)
+				Checks.emplace_back(Cell, pTele[Cell].m_Number);
 			else if(Type == TILE_TELECHECKOUT)
 			{
 				Info |= TILEINFO_TELEOUT;
@@ -306,6 +319,12 @@ bool CMapPath::BuildGrid(const CCollision *pCollision, int FreezePenalty, int Te
 			pGrid->m_vStarts.push_back(Cell);
 		if(Info & TILEINFO_FINISH)
 			pGrid->m_vFinishes.push_back(Cell);
+
+		for(const int Index : {Game, Front})
+		{
+			if(Index >= TILE_TIME_CHECKPOINT_FIRST && Index <= TILE_TIME_CHECKPOINT_LAST)
+				TimeCheckpoints[Index - TILE_TIME_CHECKPOINT_FIRST].push_back(Cell);
+		}
 	}
 
 	for(int Cell = 0; Cell < Cells; Cell++)
@@ -365,27 +384,96 @@ bool CMapPath::BuildGrid(const CCollision *pCollision, int FreezePenalty, int Te
 	// start tiles are sixteen of them, and the course is reachable through nothing else, so
 	// without this its finish has no route at all.
 	//
-	// The real rule needs the checkpoint the player is carrying -- the server walks that number
-	// down until it finds a checkout that exists -- and carrying it is the search dimension that
-	// is deliberately not ported. So every entrance is joined to the lowest-numbered checkout
-	// instead. That is the exit of a player holding the earliest checkpoint, which is the most
-	// of the map anybody runs: joining them to every checkout, as the client's coarse pass does,
-	// would let the route leave the start line and come out at the last one, skipping the course
-	// it is supposed to measure.
+	// The real rule needs the checkpoint the player is carrying, which is not ported. So an
+	// entrance within gs_TrapReach of a checkpoint tile goes to that checkpoint's checkout, as
+	// the client's TrapsByGroup does, and any other to the lowest one. Fly_to_the_Legends seals
+	// its start in and leaves only by these.
 	if(pTele && !CheckOuts.empty())
 	{
-		const std::vector<int> &vFirst = CheckOuts.begin()->second;
+		std::unordered_map<int, std::vector<int>> NearOuts;
+		std::vector<int> vSeenAt(Cells, -1);
+		int Mark = 0;
+		for(const auto &[Start, Number] : Checks)
+		{
+			// The highest checkout at or below the checkpoint, as the server walks it down
+			auto Found = CheckOuts.upper_bound(Number);
+			if(Found == CheckOuts.begin() || !pGrid->Passable(Start) || pGrid->Has(Start, TILEINFO_FREEZE))
+				continue;
+			const int Out = (--Found)->first;
+			Mark++;
+			vSeenAt[Start] = Mark;
+			std::vector<int> vQueue(1, Start);
+			for(int Step = 0; Step < gs_TrapReach && !vQueue.empty(); Step++)
+			{
+				std::vector<int> vNext;
+				for(int Cell : vQueue)
+				{
+					const int x = Cell % Width;
+					const int y = Cell / Width;
+					const auto Visit = [&](int Nx, int Ny) {
+						const int To = Ny * Width + Nx;
+						if(vSeenAt[To] == Mark || !pGrid->Passable(To))
+							return;
+						vSeenAt[To] = Mark;
+						if(pGrid->Has(To, TILEINFO_TELECHECKIN))
+							NearOuts[To].push_back(Out);
+						else if(!pGrid->Has(To, TILEINFO_TELEIN) && (!pGrid->Has(To, TILEINFO_FREEZE) || Step < gs_TrapCarry))
+							vNext.push_back(To);
+					};
+					for(int Dx = -1; Dx <= 1; Dx++)
+					{
+						for(int Dy = -1; Dy <= 1; Dy++)
+						{
+							const int Nx = x + Dx;
+							const int Ny = y + Dy;
+							if((!Dx && !Dy) || Nx < 0 || Nx >= Width || Ny < 0 || Ny >= Height)
+								continue;
+							const int Block = (Dx > 0 ? CANTMOVE_RIGHT : Dx < 0 ? CANTMOVE_LEFT : 0) |
+									  (Dy > 0 ? CANTMOVE_DOWN : Dy < 0 ? CANTMOVE_UP : 0);
+							if(pGrid->m_vBlocked[Cell] & Block)
+								continue;
+							if(Dx && Dy && (!pGrid->Passable(y * Width + Nx) || !pGrid->Passable(Ny * Width + x)))
+								continue;
+							Visit(Nx, Ny);
+						}
+					}
+				}
+				vQueue = std::move(vNext);
+			}
+		}
+
+		// The client only pairs these when its checkpoint dimension fits its state budget, so do
+		// the same: Square_of_Gods is past it and its trap left the map through a frozen climb
+		{
+			std::vector<int> vGroups;
+			for(const auto &[Cell, vOuts] : NearOuts)
+				vGroups.insert(vGroups.end(), vOuts.begin(), vOuts.end());
+			std::sort(vGroups.begin(), vGroups.end());
+			vGroups.erase(std::unique(vGroups.begin(), vGroups.end()), vGroups.end());
+			const int64_t Layers = 1 + (int64_t)vGroups.size();
+			if((int64_t)Cells * 2 * Layers > gs_TrapMaxStates)
+				NearOuts.clear();
+		}
+
+		const std::vector<int> vLowest(1, CheckOuts.begin()->first);
 		for(int Cell = 0; Cell < Cells; Cell++)
 		{
 			if(!pGrid->Has(Cell, TILEINFO_TELECHECKIN))
 				continue;
 
-			for(int Exit : vFirst)
+			const auto Near = NearOuts.find(Cell);
+			std::vector<int> vOuts = Near != NearOuts.end() ? Near->second : vLowest;
+			std::sort(vOuts.begin(), vOuts.end());
+			vOuts.erase(std::unique(vOuts.begin(), vOuts.end()), vOuts.end());
+			for(int Out : vOuts)
 			{
-				if(!pGrid->Passable(Exit))
-					continue;
-				pGrid->m_TeleTargets[Cell].push_back(Exit);
-				pGrid->m_TeleSources[Exit].push_back(Cell);
+				for(int Exit : CheckOuts[Out])
+				{
+					if(!pGrid->Passable(Exit))
+						continue;
+					pGrid->m_TeleTargets[Cell].push_back(Exit);
+					pGrid->m_TeleSources[Exit].push_back(Cell);
+				}
 			}
 			// Stepping on one is a teleport and not a step, so the search has to treat it as an
 			// entrance. Where the lowest checkout is unreachable there is nothing to link and it
@@ -393,6 +481,16 @@ bool CMapPath::BuildGrid(const CCollision *pCollision, int FreezePenalty, int Te
 			if(pGrid->m_TeleTargets.find(Cell) != pGrid->m_TeleTargets.end())
 				pGrid->m_vInfo[Cell] |= TILEINFO_TELEIN;
 		}
+	}
+
+	for(const auto &[Number, vCells] : TimeCheckpoints)
+	{
+		std::vector<int> vUsable;
+		for(int Cell : vCells)
+			if(pGrid->Passable(Cell))
+				vUsable.push_back(Cell);
+		if(!vUsable.empty())
+			pGrid->m_vvTimeCheckpoints.push_back(std::move(vUsable));
 	}
 
 	// Columns open all the way down. Walked bottom-up: a tile is bottomless while nothing
@@ -562,6 +660,8 @@ bool CMapPath::Refine(const CGrid &Grid, const std::atomic<bool> &Abort, const s
 	const int FreezeEnterCost = Grid.m_FreezePenalty * gs_StepCost;
 	const int DeepEnterCost = FreezeEnterCost * gs_DeepMultiplier;
 	const int TeleEnterCost = gs_TeleCost + Grid.m_TeleporterBias * gs_StepCost;
+	// A checkpoint teleporter is a death, priced as the client does
+	const int TrapEnterCost = TeleEnterCost + gs_TrapDeathFreezes * FreezeEnterCost;
 	// A layer is one flag state. See CGrid::m_FlagStates.
 	const int FlagStates = std::max(1, Grid.m_FlagStates);
 	const int Layers = FlagStates;
@@ -801,7 +901,7 @@ bool CMapPath::Refine(const CGrid &Grid, const std::atomic<bool> &Abort, const s
 			if(const auto Found = Grid.m_TeleSources.find(Cell); Found != Grid.m_TeleSources.end())
 			{
 				for(int Source : Found->second)
-					RelaxBoth(Source, TeleEnterCost + Surcharge);
+					RelaxBoth(Source, (Grid.Has(Source, TILEINFO_TELECHECKIN) ? TrapEnterCost : TeleEnterCost) + Surcharge);
 			}
 		}
 
@@ -1244,10 +1344,94 @@ bool CMapPath::Search(const CGrid &Grid, const std::atomic<bool> &Abort, CRoute 
 	std::vector<int> vTravelNext;
 	bool Fallback = false;
 	int UsableStarts = 0;
+	int Legs = 0;
 	{
 		std::vector<int> vDistance;
 		std::vector<int> vNext;
 		int Start = -1;
+
+		// Leg by leg through the time checkpoints, as the client does, so the route obeys the
+		// map's order: one sweep on Square_of_Gods took a checkpoint trap out of the map
+		if(!Grid.m_vvTimeCheckpoints.empty())
+		{
+			std::vector<unsigned char> vFromFlags(Cells, 0);
+			std::vector<unsigned char> vToFlags(Cells, 0);
+			std::vector<int> vLegPath;
+			std::vector<int> vLegStates;
+			const size_t Groups = Grid.m_vvTimeCheckpoints.size() + 2;
+			bool Ok = true;
+			int LegFlags = Grid.m_InitialFlags;
+			int LegFrozen = gs_StateMobile;
+			for(size_t Index = 0; Index + 1 < Groups && Ok; Index++)
+			{
+				const std::vector<int> &vFrom = Index == 0 ? Grid.m_vStarts : Grid.m_vvTimeCheckpoints[Index - 1];
+				const std::vector<int> &vTo = Index + 2 == Groups ? Grid.m_vFinishes : Grid.m_vvTimeCheckpoints[Index];
+				std::fill(vToFlags.begin(), vToFlags.end(), (unsigned char)0);
+				for(int Cell : vTo)
+					vToFlags[Cell] = 1;
+
+				// Set off from where the last leg arrived, the whole group only if that has no way on
+				const bool Joined = !vLegPath.empty();
+				int StopState = -1;
+				bool Found = false;
+				for(int Attempt = Joined ? 0 : 1; Attempt < 2 && !Found && !Abort.load(); Attempt++)
+				{
+					std::fill(vFromFlags.begin(), vFromFlags.end(), (unsigned char)0);
+					if(Attempt == 0)
+						vFromFlags[vLegPath.back()] = 1;
+					else
+					{
+						bool Dry = false;
+						if(Index == 0)
+							for(int Cell : vFrom)
+								Dry = Dry || (Grid.Passable(Cell) && !Grid.Has(Cell, TILEINFO_FREEZE));
+						for(int Cell : vFrom)
+							if(!Dry || !Grid.Has(Cell, TILEINFO_FREEZE))
+								vFromFlags[Cell] = 1;
+					}
+					Found = Refine(Grid, Abort, vTo, &vFromFlags, &StopState, &vDistance, &vNext,
+							Grid.m_FlagStates > 1 ? LegFlags : -1, LegFrozen) &&
+						StopState >= 0;
+				}
+				if(!Found)
+				{
+					Ok = false;
+					break;
+				}
+				if(Index == 0)
+				{
+					for(int Candidate : Grid.m_vStarts)
+					{
+						if(Grid.Passable(Candidate) && StartStateIn(Grid, Candidate, vDistance) >= 0)
+							UsableStarts++;
+					}
+				}
+				int EndState = -1;
+				std::vector<int> vStepStates;
+				const std::vector<int> vStep = Trace(Grid, vNext, StopState, Cells, &vToFlags, &EndState, &vStepStates);
+				if(EndState >= 0)
+				{
+					LegFlags = (EndState / (Cells * 2)) % std::max(1, Grid.m_FlagStates);
+					LegFrozen = (EndState / Cells) % 2;
+				}
+				if(vStep.size() < 2)
+				{
+					Ok = false;
+					break;
+				}
+				const int Skip = vLegPath.empty() || vLegPath.back() != vStep.front() ? 0 : 1;
+				vLegPath.insert(vLegPath.end(), vStep.begin() + Skip, vStep.end());
+				vLegStates.insert(vLegStates.end(), vStepStates.begin() + Skip, vStepStates.end());
+			}
+			if(Ok && vLegPath.size() >= 2)
+			{
+				vPath = std::move(vLegPath);
+				vPathStates = std::move(vLegStates);
+				Legs = (int)Grid.m_vvTimeCheckpoints.size();
+			}
+			else
+				UsableStarts = 0;
+		}
 
 		if(vPath.size() < 2 && Refine(Grid, Abort, Grid.m_vFinishes, nullptr, nullptr, &vDistance, &vNext))
 		{
@@ -1298,6 +1482,7 @@ bool CMapPath::Search(const CGrid &Grid, const std::atomic<bool> &Abort, CRoute 
 	pRoute->m_UsableStarts = UsableStarts;
 	pRoute->m_TotalStarts = (int)Grid.m_vStarts.size();
 	pRoute->m_TotalFinishes = (int)Grid.m_vFinishes.size();
+	pRoute->m_TimeCheckpoints = Legs;
 	// The door flags at each node. The coarse fallback carries no flags and leaves them clear,
 	// which is right for it: it ignores doors altogether.
 	pRoute->m_vDoorSwitches = Grid.m_vDoorSwitches;

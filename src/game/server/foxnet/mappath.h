@@ -15,8 +15,8 @@ class CCollision;
  *
  * Ported from the client's finish prediction (Entity-Client-DDNet,
  * src/game/client/components/entity/finish_prediction.cpp), which works the same route out to
- * guess how long a run will take. The checkpoint-teleporter dimension and the time-checkpoint
- * leg threading are left out here: these maps are linear and rarely place either.
+ * guess how long a run will take. The checkpoint-teleporter dimension is left out here: these
+ * maps are linear and rarely place it.
  *
  * The route is found in two passes, because one pass that treats freeze as impassable fails on
  * every map needing a freeze crossing, and one that ignores freeze walks straight through walls
@@ -82,6 +82,9 @@ public:
 		std::unordered_map<int, std::vector<int>> m_TeleSources;
 		std::vector<int> m_vStarts;
 		std::vector<int> m_vFinishes;
+		// Time checkpoint groups in number order, standable tiles only. The route is threaded
+		// through them so it follows the mapper's order instead of the cheapest shortcut.
+		std::vector<std::vector<int>> m_vvTimeCheckpoints;
 		// A few things the tee carries with it, as bits, and as a dimension of the search: one bit
 		// for whether it has a grenade, on maps with a grenade pickup, and one per door switch
 		// that can be opened, saying that switch's doors are open. 1 << bits states, so a map
@@ -187,6 +190,7 @@ public:
 		int m_UsableStarts = 0;
 		int m_TotalStarts = 0;
 		int m_TotalFinishes = 0;
+		int m_TimeCheckpoints = 0; // Legs threaded through time checkpoints, 0 for one sweep
 	};
 
 	/** Takes a snapshot of everything the search reads. Main thread only. */
