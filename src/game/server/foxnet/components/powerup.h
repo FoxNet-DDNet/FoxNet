@@ -103,17 +103,32 @@ class CPowerUps : public CServerComponent
 	void FreeIds(CPowerUp &Powerup);
 
 	void TrySpawn();
-	void TrySpawn(int Team, int Existing);
+	void TrySpawn(int Team, int Existing, int MaxPowerups);
 	// Returns false once the powerup is used up and should be dropped
 	bool TickPowerup(CPowerUp &Powerup);
 	void HandleClient(CPowerUp &Powerup, int ClientId);
 	void CollectPowerup(const CPowerUp &Powerup, CPlayer *pPlayer);
 	void SnapPowerup(const CPowerUp &Powerup, int SnappingClient);
 
+	std::optional<vec2> GetAheadPos(int Team);
+
+public:
+	// Candidates sorted by travel left to the finish, nearest the finish first
+	struct SSpawnCache
+	{
+		std::vector<vec2> m_vPos;
+		std::vector<int> m_vTravel;
+		// Per tile travel left in hundredths of a tile, -1 where unreachable
+		std::vector<int> m_vTravelField;
+		int m_Width = 0;
+		int m_Height = 0;
+	};
+
+private:
 	struct SSharedState
 	{
 		mutable CLock m_CacheLock;
-		std::map<const CMultiMaps *, std::vector<vec2>> m_CachedCandidates GUARDED_BY(m_CacheLock);
+		std::map<const CMultiMaps *, SSpawnCache> m_CachedCandidates GUARDED_BY(m_CacheLock);
 		std::unordered_map<const CMultiMaps *, uint64_t> m_RebuildGenerations GUARDED_BY(m_CacheLock);
 		bool m_RebuildBusy GUARDED_BY(m_CacheLock) = false;
 		bool m_RebuildDeferred GUARDED_BY(m_CacheLock) = false;

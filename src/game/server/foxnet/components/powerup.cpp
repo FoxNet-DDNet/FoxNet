@@ -98,7 +98,7 @@ namespace
 		return Data;
 	}
 
-	std::vector<vec2> BuildSpawnCandidates(const SSpawnBuildData &Data, size_t MapIdx)
+	CPowerUps::SSpawnCache BuildSpawnCandidates(const SSpawnBuildData &Data, size_t MapIdx)
 	{
 		if(!Data.m_Ok)
 			return {};
@@ -250,7 +250,7 @@ namespace
 		int StrandedCut = 0;
 		int UnsupportedCut = 0;
 		int FinishCut = 0;
-		std::vector<vec2> vCandidates;
+		std::vector<std::pair<int, vec2>> vCandidates;
 		vCandidates.reserve(vReached.size());
 		for(int Cell : vReached)
 		{
@@ -278,7 +278,8 @@ namespace
 				FinishCut++;
 				continue;
 			}
-			vCandidates.push_back(Pos);
+			const int Travel = (size_t)Cell < vTravelLeft.size() ? vTravelLeft[Cell] : 0;
+			vCandidates.emplace_back(Travel, Pos);
 		}
 
 		log_info("spawn-candidates", "map %" PRIzu ": route of %" PRIzu " node%s over %d tiles%s, %" PRIzu " cell%s on it after skipping the first %.0f block%s (%" PRIzu " node%s)",
@@ -292,7 +293,23 @@ namespace
 			MapIdx, vReached.size(), BranchSteps,
 			vCandidates.size(), vCandidates.size() == 1 ? "" : "s",
 			HazardCut, StrandedCut, UnsupportedCut, FinishCut);
-		return vCandidates;
+
+		std::sort(vCandidates.begin(), vCandidates.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
+		CPowerUps::SSpawnCache Cache;
+		Cache.m_vPos.reserve(vCandidates.size());
+		Cache.m_vTravel.reserve(vCandidates.size());
+		for(const auto &[Travel, Pos] : vCandidates)
+		{
+			Cache.m_vTravel.push_back(Travel);
+			Cache.m_vPos.push_back(Pos);
+		}
+		if(vTravelLeft.size() == (size_t)Cells)
+		{
+			Cache.m_vTravelField = vTravelLeft;
+			Cache.m_Width = Width;
+			Cache.m_Height = Height;
+		}
+		return Cache;
 	}
 }
 
@@ -344,12 +361,12 @@ void CPowerUps::QueueRebuildSnapshot(size_t MapIdx)
 	}
 
 	m_RebuildThread = std::thread([pShared, pMultiMapKey, MapIdx, Generation, pData]() {
-		std::vector<vec2> vSpawnCandidates = BuildSpawnCandidates(*pData, MapIdx);
+		CPowerUps::SSpawnCache SpawnCache = BuildSpawnCandidates(*pData, MapIdx);
 
 		CLockScope Lock(pShared->m_CacheLock);
 		auto It = pShared->m_RebuildGenerations.find(pMultiMapKey);
 		if(It != pShared->m_RebuildGenerations.end() && It->second == Generation)
-			pShared->m_CachedCandidates[pMultiMapKey] = std::move(vSpawnCandidates);
+			pShared->m_CachedCandidates[pMultiMapKey] = std::move(SpawnCache);
 		pShared->m_RebuildBusy = false;
 	});
 }
@@ -431,12 +448,12 @@ bool CPowerUps::TryPickCachedCandidate(size_t MapIdx, vec2 &Out) const
 
 	CLockScope Lock(pShared->m_CacheLock);
 	auto It = pShared->m_CachedCandidates.find(pMultiMap);
-	if(It == pShared->m_CachedCandidates.end() || It->second.empty())
+	if(It == pShared->m_CachedCandidates.end() || It->second.m_vPos.empty())
 		return false;
 
 	static thread_local std::mt19937 s_Rng{std::random_device{}()};
-	std::uniform_int_distribution<size_t> Pick(0, It->second.size() - 1);
-	Out = It->second[Pick(s_Rng)];
+	std::uniform_int_distribution<size_t> Pick(0, It->second.m_vPos.size() - 1);
+	Out = It->second.m_vPos[Pick(s_Rng)];
 	return true;
 }
 
@@ -449,7 +466,7 @@ size_t CPowerUps::SpawnCandidateCount(size_t MapIdx) const
 
 	CLockScope Lock(pShared->m_CacheLock);
 	auto It = pShared->m_CachedCandidates.find(pMultiMap);
-	return It != pShared->m_CachedCandidates.end() ? It->second.size() : 0;
+	return It != pShared->m_CachedCandidates.end() ? It->second.m_vPos.size() : 0;
 }
 
 void CPowerUps::OnTick()
@@ -585,6 +602,125 @@ std::optional<vec2> CPowerUps::GetRandomAccessiblePos(std::optional<int> Team)
 	return std::nullopt;
 }
 
+std::optional<vec2> CPowerUps::GetAheadPos(int Team)
+{
+	// In hundredths of a tile, like the travel field
+	constexpr int GroupGap = 30 * 100;
+	constexpr int AheadMin = 15 * 100;
+	constexpr float MinPlayerDist = 32.0f * 8.0f;
+
+	std::vector<vec2> vPlayers;
+	for(int i = 0; i < MAX_CLIENTS; i++)
+	{
+		if(m_aClientTeam[i] != Team)
+			continue;
+		CPlayer *pPlayer = GameServer()->m_apPlayers[i];
+		if(!pPlayer || pPlayer->IsAfk() || !pPlayer->Acc()->m_LoggedIn || pPlayer->MultiMapIdx() != DefaultMapIndex)
+			continue;
+		CCharacter *pChr = pPlayer->GetCharacter();
+		if(pChr && pChr->IsAlive())
+			vPlayers.push_back(pChr->m_Pos);
+	}
+	if(vPlayers.empty())
+		return std::nullopt;
+
+	auto pShared = m_pShared;
+	const CMultiMaps *pMultiMap = MultiMaps(DefaultMapIndex);
+	if(!pMultiMap)
+		return std::nullopt;
+
+	std::vector<vec2> vSample;
+	{
+		CLockScope Lock(pShared->m_CacheLock);
+		auto It = pShared->m_CachedCandidates.find(pMultiMap);
+		if(It == pShared->m_CachedCandidates.end() || It->second.m_vPos.empty() || It->second.m_vTravelField.empty())
+			return std::nullopt;
+		const SSpawnCache &Cache = It->second;
+
+		const auto TravelAt = [&](const vec2 &Pos) {
+			const int x = (int)(Pos.x / 32.0f);
+			const int y = (int)(Pos.y / 32.0f);
+			int Best = -1;
+			for(int Dy = -1; Dy <= 1; Dy++)
+			{
+				for(int Dx = -1; Dx <= 1; Dx++)
+				{
+					const int Nx = x + Dx;
+					const int Ny = y + Dy;
+					if(Nx < 0 || Nx >= Cache.m_Width || Ny < 0 || Ny >= Cache.m_Height)
+						continue;
+					const int Travel = Cache.m_vTravelField[Ny * Cache.m_Width + Nx];
+					if(Travel >= 0 && (Best < 0 || Travel < Best))
+						Best = Travel;
+				}
+			}
+			return Best;
+		};
+
+		std::vector<int> vTravel;
+		vTravel.reserve(vPlayers.size());
+		for(const vec2 &Pos : vPlayers)
+		{
+			const int Travel = TravelAt(Pos);
+			if(Travel >= 0)
+				vTravel.push_back(Travel);
+		}
+		if(vTravel.empty())
+			return std::nullopt;
+		std::sort(vTravel.begin(), vTravel.end());
+
+		// A random player's group, so bigger groups get more spawns, placed ahead of its front
+		size_t Lead = std::uniform_int_distribution<size_t>(0, vTravel.size() - 1)(Rng());
+		while(Lead > 0 && vTravel[Lead] - vTravel[Lead - 1] <= GroupGap)
+			Lead--;
+		const int Front = vTravel[Lead];
+
+		const auto Begin = Cache.m_vTravel.begin();
+		// Anywhere between the group's front and the finish
+		const size_t Ahead = std::lower_bound(Begin, Cache.m_vTravel.end(), Front - AheadMin) - Begin;
+		if(Ahead == 0)
+			return std::nullopt;
+
+		std::uniform_int_distribution<size_t> Pick(0, Ahead - 1);
+		for(int i = 0; i < 24; i++)
+			vSample.push_back(Cache.m_vPos[Pick(Rng())]);
+	}
+
+	const auto NearestPowerupDist2 = [&](const vec2 &Pos) {
+		float Min2 = std::numeric_limits<float>::infinity();
+		for(const CPowerUp &Powerup : m_vPowerups)
+		{
+			if(Powerup.m_MultiMapIdx == DefaultMapIndex && Powerup.m_Team == Team)
+				Min2 = std::min(Min2, distance_squared(Powerup.m_Pos, Pos));
+		}
+		return Min2;
+	};
+	const auto NearPlayer = [&](const vec2 &Pos) {
+		for(const vec2 &Player : vPlayers)
+		{
+			if(distance(Player, Pos) < MinPlayerDist)
+				return true;
+		}
+		return false;
+	};
+
+	// Best of the samples: furthest from the team's other powerups, clear of players if possible
+	std::optional<vec2> Best;
+	float BestScore = -1.0f;
+	bool BestClear = false;
+	for(const vec2 &Pos : vSample)
+	{
+		const bool Clear = !NearPlayer(Pos);
+		const float Score = NearestPowerupDist2(Pos);
+		if((Clear && !BestClear) || (Clear == BestClear && Score > BestScore))
+		{
+			Best = Pos;
+			BestScore = Score;
+			BestClear = Clear;
+		}
+	}
+	return Best;
+}
 
 std::optional<int> CPowerUps::PowerupTeam(int ClientId)
 {
@@ -649,21 +785,30 @@ void CPowerUps::TrySpawn()
 	for(const CPowerUp &Powerup : m_vPowerups)
 		aExisting[Powerup.m_Team]++;
 
+	// Bigger maps have more candidates and get more powerups
+	const size_t Candidates = SpawnCandidateCount(DefaultMapIndex);
+	const int Scaled = (int)std::min<size_t>(Candidates / g_Config.m_SvPowerUpsCandidatesPer, g_Config.m_SvPowerUpsMax);
+	const int MaxPowerups = std::max(Scaled, std::min(g_Config.m_SvPowerUpsMin, g_Config.m_SvPowerUpsMax));
+
 	for(int Team = TEAM_FLOCK; Team < NUM_DDRACE_TEAMS; Team++)
-		TrySpawn(Team, aExisting[Team]);
+		TrySpawn(Team, aExisting[Team], MaxPowerups);
 }
 
-void CPowerUps::TrySpawn(int Team, int Existing)
+void CPowerUps::TrySpawn(int Team, int Existing, int MaxPowerups)
 {
-	const int ActivePlayers = m_aActivePlayers[Team];
-	if(ActivePlayers == 0)
+	if(m_aActivePlayers[Team] == 0)
 		return;
-	if(Existing >= std::min(g_Config.m_SvPowerUpsMax, ActivePlayers))
+	if(Existing >= MaxPowerups)
 		return;
 	if(m_aSpawnDelay[Team] > Server()->Tick())
 		return;
 
-	const std::optional<vec2> RandomPos = GetRandomAccessiblePos(Team);
+	// Mostly ahead of a group, the rest anywhere so some still land behind
+	std::optional<vec2> RandomPos;
+	if(std::uniform_real_distribution<float>(0.0f, 1.0f)(Rng()) < 0.7f)
+		RandomPos = GetAheadPos(Team);
+	if(!RandomPos.has_value())
+		RandomPos = GetRandomAccessiblePos(Team);
 	if(!RandomPos.has_value())
 	{
 		m_aSpawnDelay[Team] = Server()->Tick() + Server()->TickSpeed();
@@ -686,10 +831,7 @@ void CPowerUps::TrySpawn(int Team, int Existing)
 	SetVisual(Powerup);
 
 	m_vPowerups.push_back(Powerup);
-	// The configured delay is the full-population rate. Fewer players get fewer
-	// spawns, while a busy server reaches the configured rate at six players.
-	m_aSpawnDelay[Team] = Server()->Tick() + Server()->TickSpeed() *
-		(g_Config.m_SvPowerUpsSpawnDelay * 0.1f * 6.0f / std::min(ActivePlayers, 6));
+	m_aSpawnDelay[Team] = Server()->Tick() + Server()->TickSpeed() * (g_Config.m_SvPowerUpsSpawnDelay * 0.1f);
 }
 
 void CPowerUps::SetData(CPowerUp &Powerup)
