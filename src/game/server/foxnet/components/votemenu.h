@@ -37,6 +37,31 @@ enum Pages
 	NUM_PAGES,
 };
 
+// Pages visible whenever logged in, regardless of anything else
+inline bool IsDefaultPageEligible(int Page)
+{
+	switch(Page)
+	{
+	case PAGE_MAIN:
+	case PAGE_BOOSTERS:
+	case PAGE_SERVERINFO:
+	case PAGE_VOTES:
+	case PAGE_SHOP:
+	case PAGE_INVENTORY:
+	case PAGE_MAILBOX:
+	case PAGE_SETTINGS:
+		return true;
+	default:
+		return false;
+	}
+}
+
+enum SettingsSubPages
+{
+	SUB_SETTINGS_MAIN = 0,
+	SUB_SETTINGS_DEFAULT_PAGE,
+};
+
 enum AdminSubPages
 {
 	SUB_ADMIN_UTIL = 0,

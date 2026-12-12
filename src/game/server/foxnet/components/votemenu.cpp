@@ -36,6 +36,8 @@
 
 constexpr const char *RAINBOW_SPEED = "Rainbow Speed";
 
+constexpr const char *SETTINGS_DEFAULT_PAGE = "Default Page:";
+
 constexpr const char *SETTINGS_AUTO_LOGIN = "Auto Login";
 constexpr const char *SETTINGS_SPAWN_SOLO = "Use spawn-solo";
 constexpr const char *SETTINGS_HIDE_POWERUPS = "Hide PowerUps";
@@ -218,6 +220,21 @@ bool CVoteMenu::OnCallVote(const CNetMsg_Cl_CallVote *pMsg, int ClientId)
 	if(!pVote || IsOption(pVote, ""))
 		return true;
 
+	// The chooser lists page names, which would otherwise navigate
+	CAccountSession &Acc = GameServer()->m_aAccounts[ClientId];
+	if(GetPage(ClientId) == PAGE_SETTINGS && GetSubPage(ClientId) == SUB_SETTINGS_DEFAULT_PAGE && Acc.m_LoggedIn)
+	{
+		for(int i = 0; i < NUM_PAGES; i++)
+		{
+			if(IsDefaultPageEligible(i) && IsOption(pVote, m_aPages[i]))
+			{
+				Acc.m_Configs.m_DefaultPage = i;
+				GameServer()->ClearVotes(ClientId);
+				return true;
+			}
+		}
+	}
+
 	for(int i = 0; i < NUM_PAGES; i++)
 	{
 		if(IsOptionWithSuffix(pVote, m_aPages[i]))
@@ -321,6 +338,12 @@ bool CVoteMenu::IsCustomVoteOption(const CNetMsg_Cl_CallVote *pMsg, int ClientId
 	}
 	else if(Page == PAGE_SETTINGS)
 	{
+		if(Acc.m_LoggedIn && IsOptionWithSuffix(pVote, SETTINGS_DEFAULT_PAGE))
+		{
+			SetSubPage(ClientId, SUB_SETTINGS_DEFAULT_PAGE);
+			return true;
+		}
+
 		if(Acc.m_LoggedIn && IsOption(pVote, SETTINGS_AUTO_LOGIN))
 		{
 			Acc.m_Configs.m_AutoLogin = !Acc.m_Configs.m_AutoLogin;
@@ -1636,9 +1659,37 @@ void CVoteMenu::PrepareSettings(int ClientId)
 {
 	const CAccountSession *pAcc = &GameServer()->m_aAccounts[ClientId];
 
+	if(GetSubPage(ClientId) == SUB_SETTINGS_DEFAULT_PAGE)
+	{
+		if(!pAcc->m_LoggedIn)
+		{
+			SetSubPage(ClientId, SUB_SETTINGS_MAIN);
+			PrepareSettings(ClientId);
+			return;
+		}
+		AddVoteText(ConvertToSmallCaps("Default Page:"));
+		for(int i = 0; i < NUM_PAGES; i++)
+		{
+			if(IsDefaultPageEligible(i))
+				AddVoteCheckBox(m_aPages[i], pAcc->m_Configs.m_DefaultPage == i);
+		}
+		return;
+	}
+
 	AddVoteText(ConvertToSmallCaps("Settings:"));
+
 	if(pAcc->m_LoggedIn)
+	{
+		char aBuf[VOTE_DESC_LENGTH];
+		const int DefaultPage = pAcc->m_Configs.m_DefaultPage;
+		str_format(aBuf, sizeof(aBuf), "%s %s", SETTINGS_DEFAULT_PAGE, DefaultPage >= 0 && DefaultPage < NUM_PAGES ? m_aPages[DefaultPage] : "?");
+		AddVoteText(aBuf, EPrefix::SMALL_GREATER_THAN);
+
+		AddVoteSeparator();
+
 		AddVoteCheckBox(SETTINGS_AUTO_LOGIN, pAcc->m_Configs.m_AutoLogin);
+
+	}
 	AddVoteCheckBox(SETTINGS_SPAWN_SOLO, pAcc->m_Configs.m_UseSpawnSolo);
 	AddVoteCheckBox(SETTINGS_HIDE_POWERUPS, pAcc->m_Configs.m_HidePowerUps);
 	AddVoteCheckBox(SETTINGS_HIDE_DISTRACTING_EFFECTS, pAcc->m_Configs.m_HideDistractingEffects);

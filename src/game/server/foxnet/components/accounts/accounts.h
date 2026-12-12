@@ -103,6 +103,8 @@ enum Configs
 	CONFIG_COSMETIC_TRAILS,
 	CONFIG_COSMETIC_HATS,
 	CONFIG_COSMETIC_EFFECTS,
+
+	CONFIG_DEFAULTPAGE,
 	NUM_CONFIGS
 };
 
@@ -126,6 +128,8 @@ constexpr const char *g_apAccConfigNames[NUM_CONFIGS] = {
 	"CosmeticShowTrails",
 	"CosmeticShowHats",
 	"CosmeticShowEffects",
+
+	"DefaultPage",
 };
 
 class CMailBox
@@ -170,6 +174,9 @@ public:
 
 	bool m_ShowWeaponDrops = true;
 	bool m_WeaponDropsUsingVoteNo = false;
+
+	// Vote menu page, resolved on login
+	int m_DefaultPage = -1;
 
 	class CCosmeticConfig
 	{

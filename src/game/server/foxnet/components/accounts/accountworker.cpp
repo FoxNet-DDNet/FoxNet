@@ -407,6 +407,9 @@ static bool LoadConfigs(IDbConnection *pSql, const char *pUsername, CAccConfigs 
 		else if(!str_comp(aKey, g_apAccConfigNames[CONFIG_COSMETIC_EFFECTS]))
 			Configs.m_Cosmetics.m_ShowEffects = On;
 
+		else if(!str_comp(aKey, g_apAccConfigNames[CONFIG_DEFAULTPAGE]))
+			Configs.m_DefaultPage = Value;
+
 		if(!pSql->Step(&End, pError, ErrorSize))
 			return false;
 	}
@@ -447,6 +450,7 @@ static bool SaveConfigs(IDbConnection *pSql, const char *pUsername, const CAccCo
 		Boolean(CONFIG_COSMETIC_TRAILS, Configs.m_Cosmetics.m_ShowTrails),
 		Boolean(CONFIG_COSMETIC_HATS, Configs.m_Cosmetics.m_ShowHats),
 		Boolean(CONFIG_COSMETIC_EFFECTS, Configs.m_Cosmetics.m_ShowEffects),
+		Integer(CONFIG_DEFAULTPAGE, Configs.m_DefaultPage),
 	};
 	constexpr size_t NumRows = std::size(aRows);
 

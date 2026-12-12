@@ -819,6 +819,7 @@ void CAccounts::OnLogin(int ClientId, CAccResult &Res, const char *pSuccessMessa
 	const CInventory Inventory = Res.m_Inventory;
 	const CMailBox MailBox = Res.m_MailBox;
 	const CAccConfigs Configs = Res.m_Configs;
+	const bool FirstLogin = Res.m_LastLogin == 0;
 	const std::string SuccessMessage = pSuccessMessage ? pSuccessMessage : "";
 
 	auto pUpdRes = std::make_shared<CAccResult>();
@@ -834,7 +835,7 @@ void CAccounts::OnLogin(int ClientId, CAccResult &Res, const char *pSuccessMessa
 	DbPool()->ExecuteWrite(CAccountsWorker::UpdateLoginState, std::move(pUpd), "acc update login");
 	AddPending(pUpdRes, [this, ClientId, pExpectedPlayer, NeedsOverride, FastInput, FastInputAmount, Now,
 				    Username = UsernameCopy, LastName = LastNameCopy, CurrentIp = CurrentIpCopy, LastIp = LastIpCopy,
-				    RegisterDate, Playtime, Deaths, Kills, Level, Xp, Money, Inventory, MailBox, Configs,
+				    RegisterDate, Playtime, Deaths, Kills, Level, Xp, Money, Inventory, MailBox, Configs, FirstLogin,
 				    PlayerName = std::string(pPlayerName), SuccessMessage](CAccResult &UpdRes) {
 		if(!UpdRes.m_Success || !UpdRes.m_LoginStateUpdated)
 		{
@@ -904,6 +905,8 @@ void CAccounts::OnLogin(int ClientId, CAccResult &Res, const char *pSuccessMessa
 		Session.m_Inventory = Inventory;
 
 		Session.m_Configs = Configs;
+		if(!IsDefaultPageEligible(Session.m_Configs.m_DefaultPage))
+			Session.m_Configs.m_DefaultPage = PAGE_VOTES;
 		if(NeedsOverride)
 		{
 			Session.m_Configs.m_FastInputs = FastInput;
@@ -927,6 +930,9 @@ void CAccounts::OnLogin(int ClientId, CAccResult &Res, const char *pSuccessMessa
 		if(!SuccessMessage.empty())
 			GameServer()->SendChatTarget(ClientId, SuccessMessage.c_str());
 		GameServer()->OnLogin(ClientId);
+
+		if(!FirstLogin)
+			GameServer()->m_VoteMenu.SetPage(ClientId, Session.m_Configs.m_DefaultPage);
 
 		// Apply equipped items to player cosmetics
 		if(auto *pPlayer = GameServer()->m_apPlayers[ClientId])
