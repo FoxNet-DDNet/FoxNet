@@ -33,6 +33,9 @@ class CVUfo
 
 	vec2 m_pPrevPos;
 	vec2 m_pVel;
+	vec2 m_ThrustVel;
+	vec2 m_PushVel;
+	vec2 m_LastVel;
 
 	void SetUfoVisual();
 	bool HandleInput();

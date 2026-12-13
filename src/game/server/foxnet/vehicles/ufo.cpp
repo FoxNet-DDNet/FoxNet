@@ -66,8 +66,6 @@ void CVUfo::SetActive(bool Active)
 	if(m_pCharacter->m_Snake.Active())
 		m_pCharacter->m_Snake.SetActive(false);
 
-	float Friction = (float)g_Config.m_SvUfoFriction / 100;
-
 	FakeTuning.m_Gravity = 0.0f;
 	FakeTuning.m_GroundControlSpeed = 0.f;
 	FakeTuning.m_GroundJumpImpulse = 0.f;
@@ -75,9 +73,19 @@ void CVUfo::SetActive(bool Active)
 	FakeTuning.m_AirControlSpeed = 0.f;
 	FakeTuning.m_AirJumpImpulse = 0.f;
 	FakeTuning.m_AirControlAccel = 0.f;
-	FakeTuning.m_GroundFriction = Friction;
+	// ufo applies its own friction on both axes
+	FakeTuning.m_GroundFriction = 1.0f;
+	FakeTuning.m_AirFriction = 1.0f;
+	// velramp only slows x
+	FakeTuning.m_VelrampStart = 100000.0f;
 
 	GameServer()->SendFakeTuningParams(m_pCharacter->GetPlayer()->GetCid(), FakeTuning, true);
+
+	m_ThrustVel = m_pCharacter->Core()->m_Vel;
+	m_PushVel = vec2(0, 0);
+	m_LastVel = m_pCharacter->Core()->m_Vel;
+	m_pVel = m_LastVel;
+	m_Immovable = false;
 
 	m_Active = true;
 }
@@ -238,9 +246,11 @@ void CVUfo::OnInput(CNetObj_PlayerInput pInput)
 
 bool CVUfo::HandleInput()
 {
-	float Friction = (float)g_Config.m_SvUfoFriction / 100;
-	float Accel = (float)(g_Config.m_SvUfoAccel / 10);
-	float MaxSpeed = (float)g_Config.m_SvUfoMaxSpeed;
+	const float Friction = (float)g_Config.m_SvUfoFriction / 100.0f;
+	const float Accel = (float)g_Config.m_SvUfoAccel / 10.0f;
+	const float MaxSpeed = (float)g_Config.m_SvUfoMaxSpeed;
+	const float PushForce = (float)g_Config.m_SvUfoPushForce / 100.0f;
+	const float PushFriction = (float)g_Config.m_SvUfoPushFriction / 100.0f;
 
 	CCharacter *pChr = m_pCharacter;
 	if(!pChr)
@@ -250,11 +260,24 @@ bool CVUfo::HandleInput()
 	const bool Down = pChr->GetPlayer()->m_PlayerFlags & PLAYERFLAG_AIM;
 	const bool HoldingFire = m_Input.m_Fire % 2 != 0;
 
+	// whatever changed the core vel since last tick (hooks, explosions, walls, tiles)
+	const vec2 CoreVel = pChr->Core()->m_Vel;
 	if(!m_Immovable)
 	{
 		m_pPrevPos = pChr->m_Pos;
-		if(g_Config.m_SvUfoTranslateVel)
-			m_pVel = pChr->Core()->m_Vel;
+		for(int Axis = 0; Axis < 2; Axis++)
+		{
+			const float Last = m_LastVel[Axis];
+			const float Now = CoreVel[Axis];
+			if(Last != 0.0f && Now * Last <= 0.0f)
+			{
+				// stopped or bounced by something solid
+				m_ThrustVel[Axis] = 0.0f;
+				m_PushVel[Axis] = Now;
+			}
+			else
+				m_PushVel[Axis] += (Now - Last) * PushForce;
+		}
 	}
 
 	vec2 Dir = vec2(0, 0);
@@ -276,32 +299,56 @@ bool CVUfo::HandleInput()
 		{
 			pChr->SetPosition(m_pPrevPos);
 			pChr->ResetVelocity();
-			m_pVel = vec2(0, 0);
+			m_pVel = m_ThrustVel = m_PushVel = m_LastVel = vec2(0, 0);
 			m_Immovable = true;
 			return true; // still update visuals
+		}
+	}
+
+	if(m_CanMove)
+	{
+		// idle axes slow thrust and push equally so stopping stays straight
+		for(int Axis = 0; Axis < 2; Axis++)
+		{
+			if(Dir[Axis] == 0.0f)
+			{
+				m_ThrustVel[Axis] *= Friction;
+				m_PushVel[Axis] *= std::min(Friction, PushFriction);
+			}
+			else
+				m_PushVel[Axis] *= PushFriction;
+		}
+
+		if(Dir.x != 0.0f || Dir.y != 0.0f)
+		{
+			// same accel and top speed in every direction
+			const float PrevSpeed = length(m_ThrustVel);
+			m_ThrustVel += normalize(Dir) * Accel;
+			const float Speed = length(m_ThrustVel);
+			const float Limit = std::max(MaxSpeed, PrevSpeed);
+			if(Speed > Limit)
+				m_ThrustVel *= Limit / Speed;
 		}
 	}
 	else
 	{
 		m_AllowHookColl = true;
-		m_pVel.x *= 0.99f;
-		Dir = vec2(m_pVel.x > 0 ? 0.01f : -0.01f, 0.30f);
+		// no control while frozen, coast and sink
+		const float FreezeFriction = (float)g_Config.m_SvUfoFreezeFriction / 100.0f;
+		m_ThrustVel *= FreezeFriction;
+		m_ThrustVel.y = std::min(m_ThrustVel.y + 0.30f * Accel, MaxSpeed);
+		m_PushVel *= std::max(FreezeFriction, PushFriction);
 	}
 
-	if(Dir.x != 0)
-		m_pVel.x = SaturatedAdd(-MaxSpeed, MaxSpeed, m_pVel.x, Dir.x * Accel);
-	else
-		m_pVel.x *= Friction;
+	if(length(m_PushVel) < 0.01f)
+		m_PushVel = vec2(0, 0);
 
-	if(Dir.y != 0)
-		m_pVel.y = SaturatedAdd(-MaxSpeed, MaxSpeed, m_pVel.y, Dir.y * Accel);
-	else
-		m_pVel.y *= Friction;
-
+	m_pVel = m_ThrustVel + m_PushVel;
 	if(length(m_pVel) > 6000.0f)
 		m_pVel = normalize(m_pVel) * 6000.0f;
 
 	pChr->SetVelocity(m_pVel);
+	m_LastVel = pChr->Core()->m_Vel;
 
 	return true;
 }

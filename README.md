@@ -41,7 +41,9 @@ Standalone command relay build and deployment: [docs/command-relay.md](docs/comm
 |sv_ufo_max_speed|Ufos max speed|
 |sv_ufo_friction|How fast the Ufo slows down|
 |sv_ufo_accel|Ufos accel in any direction|
-|sv_ufo_translate_vel|Whether to use characters velocity|
+|sv_ufo_push_force|How strongly hooks, explosions etc. push the Ufo (percent)|
+|sv_ufo_push_friction|How fast those pushes fade out|
+|sv_ufo_freeze_friction|How much speed a frozen Ufo keeps|
 |sv_ufo_disable_freeze|Whether a frozen player can move or not|
 |sv_auto_ufo|Whether everyone always has an UFO|
 |sv_ufo_laser_type|Ufos laser type|
