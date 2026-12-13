@@ -83,6 +83,7 @@ public:
 	CClientMask PickupMask(int Asker);
 
 	int Team() const { return m_Team; }
+	int Type() const { return m_Type; }
 	int TeleCheckpoint() const { return m_TeleCheckpoint; }
 	int MoveRestrictions() const { return m_MoveRestrictions; }
 

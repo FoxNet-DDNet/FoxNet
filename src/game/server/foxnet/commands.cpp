@@ -1208,6 +1208,62 @@ void CGameContext::ConDropWeapon(IConsole::IResult *pResult, void *pUserData)
 	pChr->DropWeapon(Type, pChr->Core()->m_Vel * 0.7f + Dir * vec2(5.0f, 6.0f));
 }
 
+void CGameContext::ConGetWeapons(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameContext *pSelf = (CGameContext *)pUserData;
+	CPlayer *pPlayer = pSelf->m_apPlayers[pResult->m_ClientId];
+	CCharacter *pChr = pSelf->GetPlayerChar(pResult->m_ClientId);
+	if(!pPlayer || !pChr)
+		return;
+
+	if(pSelf->m_ZoneManager.InMinigame(pResult->m_ClientId))
+	{
+		pPlayer->SendChat("You can't use this in a minigame.");
+		return;
+	}
+
+	if(pSelf->m_Quests.NoWeaponPickup(pResult->m_ClientId))
+	{
+		pPlayer->SendChat("Weapon pickups are disabled, use /weaponpickup to turn them back on first.");
+		return;
+	}
+
+	if(pChr->GetWeaponGot(WEAPON_HAMMER) && pChr->GetWeaponGot(WEAPON_GUN))
+	{
+		pPlayer->SendChat("You already have your hammer and gun.");
+		return;
+	}
+
+	const int64_t ReadyTick = pPlayer->m_LastGetWeapons + (int64_t)pSelf->Server()->TickSpeed() * g_Config.m_SvGetWeaponsCooldown;
+	if(pPlayer->m_LastGetWeapons && ReadyTick > pSelf->Server()->Tick())
+	{
+		const int Secs = (ReadyTick - pSelf->Server()->Tick()) / pSelf->Server()->TickSpeed() + 1;
+		pPlayer->SendChatFmt("You can use this again in %d second%s.", Secs, Secs == 1 ? "" : "s");
+		return;
+	}
+	pPlayer->m_LastGetWeapons = pSelf->Server()->Tick();
+
+	for(int Weapon : {WEAPON_HAMMER, WEAPON_GUN})
+	{
+		if(pChr->GetWeaponGot(Weapon))
+			continue;
+
+		// copy, Reset() erases from the owner's list
+		std::vector<CPickupDrop *> vDrops = pPlayer->m_vPickupDrops;
+		for(CPickupDrop *pDrop : vDrops)
+			if(pDrop && pDrop->Type() == Weapon)
+				pDrop->Reset(false);
+
+		pChr->GiveWeapon(Weapon);
+	}
+
+	if(pChr->GetActiveWeapon() == WEAPON_NONE)
+		pChr->SetActiveWeapon(WEAPON_GUN);
+
+	pSelf->CreateSound(pChr->GetPos(), SOUND_PICKUP_HEALTH, pChr->TeamMask());
+	pPlayer->SendChat("You got your hammer and gun back.");
+}
+
 void CGameContext::ConCleanDroppedPickups(IConsole::IResult *pResult, void *pUserData)
 {
 	CGameContext *pSelf = (CGameContext *)pUserData;
@@ -2096,6 +2152,7 @@ void CGameContext::RegisterFoxNetCommands()
 	Console()->Register("toggleitem", "s[item] ?i[value]", CFGFLAG_CHAT, ConToggleItem, this, "Toggle an Item, value is only needed for 2 items");
 	
 	Console()->Register("dropweapon", "", CFGFLAG_CHAT, ConDropWeapon, this, "Drops the weapon you're currently holding");
+	Console()->Register("getweapons", "", CFGFLAG_CHAT, ConGetWeapons, this, "Gives back your hammer and gun, retrieving them if dropped");
 
 	Console()->Register("repredict", "?i[predmargin]", CFGFLAG_CHAT, ConRepredict, this, "Recalculates the Server-Side prediction (based on Ping + pred margin)");
 

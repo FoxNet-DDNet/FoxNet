@@ -532,6 +532,7 @@ public:
 	int64_t m_LastMotd = 0;
 
 	int64_t m_LastReport = 0;
+	int64_t m_LastGetWeapons = 0;
 
 	bool CanReport();
 

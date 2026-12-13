@@ -1000,6 +1000,7 @@ private:
 	static void ConRestoreAllRecords(IConsole::IResult *pResult, void *pUserData);
 
 	static void ConDropWeapon(IConsole::IResult *pResult, void *pUserData);
+	static void ConGetWeapons(IConsole::IResult *pResult, void *pUserData);
 	static void ConCleanDroppedPickups(IConsole::IResult *pResult, void *pUserData);
 	static void ConNewPickupDrop(IConsole::IResult *pResult, void *pUserData);
 	static void ConBatchNewPickupDrop(IConsole::IResult *pResult, void *pUserData);

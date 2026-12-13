@@ -128,6 +128,7 @@ MACRO_CONFIG_INT(SvWeaponDropsInFreezeFloat, sv_weapondrops_in_freeze_float, 0, 
 MACRO_CONFIG_INT(SvWeaponDropsHammerable, sv_weapondrops_hammerable, 1, 0, 1, CFGFLAG_SERVER | CFGFLAG_GAME, "Whether drops can be hammered")
 MACRO_CONFIG_INT(SvWeaponDropsMaxPerPlayer, sv_weapondrops_max_per_player, 4, 0, 8, CFGFLAG_SERVER | CFGFLAG_GAME, "How many weapons a player can have dropped")
 MACRO_CONFIG_INT(SvWeaponDropsCooldown, sv_weapondrops_cooldown, 10, 0, 500, CFGFLAG_SERVER | CFGFLAG_GAME, "Cooldown for weapon drops in ticks (50 ticks = 1 second)")
+MACRO_CONFIG_INT(SvGetWeaponsCooldown, sv_getweapons_cooldown, 30, 0, 3600, CFGFLAG_SERVER | CFGFLAG_GAME, "Cooldown for /getweapons in seconds")
 
 // PowerUps
 MACRO_CONFIG_INT(SvPowerUps, sv_powerups, 1, 0, 1, CFGFLAG_SERVER | CFGFLAG_GAME, "Whether to spawn powerups randomly in the map")
