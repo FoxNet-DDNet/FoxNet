@@ -1549,7 +1549,7 @@ void CGameContext::ConSetBet(IConsole::IResult *pResult, void *pUserData)
 	if(MaxBet > 0 && Amount.value() > MaxBet)
 	{
 		Amount = MaxBet;
-		pPlayer->SendChatFmt("The maximum bet is %" PRId64 "%s", MaxBet, g_Config.m_SvCurrencyName);
+		pPlayer->SendChatFmt("The maximum bet is %s", FormatMoney(MaxBet).c_str());
 	}
 
 	if(Amount.value() <= 0)
@@ -1558,9 +1558,9 @@ void CGameContext::ConSetBet(IConsole::IResult *pResult, void *pUserData)
 		return;
 
 	if(pPlayer->m_Wager <= 0)
-		pPlayer->SendChatFmt("You wagered %" PRId64 "%s", Amount.value(), g_Config.m_SvCurrencyName);
+		pPlayer->SendChatFmt("You wagered %s", FormatMoney(Amount.value()).c_str());
 	else
-		pPlayer->SendChatFmt("You changed your wager to %" PRId64 "%s", Amount.value(), g_Config.m_SvCurrencyName);
+		pPlayer->SendChatFmt("You changed your wager to %s", FormatMoney(Amount.value()).c_str());
 
 	pPlayer->m_Wager = Amount.value();
 }

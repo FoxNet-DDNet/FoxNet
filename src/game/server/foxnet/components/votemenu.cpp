@@ -1269,7 +1269,7 @@ void CVoteMenu::PrepareMainMenu(int ClientId)
 			AddVoteText(aBuf);
 			str_format(aBuf, sizeof(aBuf), "│ Playtime: %s", FormatPlaytime(pAcc->m_Playtime));
 			AddVoteText(aBuf);
-			str_format(aBuf, sizeof(aBuf), "│ Money: %" PRId64 "%s", pAcc->m_Money, g_Config.m_SvCurrencyName);
+			str_format(aBuf, sizeof(aBuf), "│ Money: $%" PRId64, pAcc->m_Money);
 			AddVoteText(aBuf);
 			str_format(aBuf, sizeof(aBuf), "│ Deaths: %" PRId64, pAcc->m_Deaths);
 			AddVoteText(aBuf);
@@ -1497,8 +1497,8 @@ void CVoteMenu::PrepareAdvent(int ClientId)
 			if(Cfg.m_Items > 0)
 				str_format(aItems, sizeof(aItems), " + %d Item%s", Cfg.m_Items, Cfg.m_Items > 1 ? "s" : "");
 
-			str_format(aBuf, sizeof(aBuf), "✔ Dec %d - %" PRId64 "%s, %" PRId64 " XP%s",
-				Day, Money, g_Config.m_SvCurrencyName, Xp, aItems);
+			str_format(aBuf, sizeof(aBuf), "✔ Dec %d - %s, %" PRId64 " XP%s",
+				Day, FormatMoney(Money).c_str(), Xp, aItems);
 		}
 		else if(Day == Today)
 			str_format(aBuf, sizeof(aBuf), "%s Dec %d - %s", pOpenMarker, Day, ADVENT_HIDDEN_REWARD);
@@ -1579,8 +1579,8 @@ void CVoteMenu::PrepareQuests(int ClientId)
 
 		AddVoteSeparator();
 		const bool Claimed = Tracked && pAcc->m_aQuestClaimed[Slot];
-		str_format(aBuf, sizeof(aBuf), "%s[%s] %" PRId64 "%s, %" PRId64 " XP", Claimed ? "✔ " : "",
-			CQuests::DifficultyName(Quest.m_Difficulty), Quest.m_Money, g_Config.m_SvCurrencyName, Quest.m_Xp);
+		str_format(aBuf, sizeof(aBuf), "%s[%s] %s, %" PRId64 " XP", Claimed ? "✔ " : "",
+			CQuests::DifficultyName(Quest.m_Difficulty), FormatMoney(Quest.m_Money).c_str(), Quest.m_Xp);
 		AddVoteText(aBuf);
 
 		char aQuest[256];
@@ -1872,7 +1872,7 @@ void CVoteMenu::PrepareShop(int ClientId)
 
 	char aBuf[VOTE_DESC_LENGTH];
 	AddVoteText(ConvertToSmallCaps("╭─────── Account Info"));
-	str_format(aBuf, sizeof(aBuf), "│ Money: %" PRId64 "%s | Level %" PRId64, pAcc->m_Money, g_Config.m_SvCurrencyName, pAcc->m_Level);
+	str_format(aBuf, sizeof(aBuf), "│ Money: %s | Level %" PRId64, FormatMoney(pAcc->m_Money).c_str(), pAcc->m_Level);
 	AddVoteText(aBuf);
 	AddVoteText("╰────────────");
 	AddVoteSeparator();
@@ -1990,7 +1990,7 @@ void CVoteMenu::PrepareShop(int ClientId)
 			if(MaxOfThisType > 0 && OwnsMax)
 				str_format(aName, sizeof(aName), "%s [MAXXED]", pItem->m_pName);
 			else
-				str_format(aName, sizeof(aName), "%s (%" PRId64 "%s) [lvl %d]", pItem->m_pName, pPlayer->GetDiscountedPrice(pItem->m_Price), g_Config.m_SvCurrencyName, pItem->m_MinLevel);
+				str_format(aName, sizeof(aName), "%s (%s) [lvl %d]", pItem->m_pName, FormatMoney(pPlayer->GetDiscountedPrice(pItem->m_Price)).c_str(), pItem->m_MinLevel);
 
 			if(pItem->m_Season != EItemSeason::None)
 			{
@@ -2516,9 +2516,9 @@ const char *CVoteMenu::FormatItemVote(CPlayer *pPlayer, const CItemConfig &Item)
 	int64_t Price = pPlayer->GetDiscountedPrice(Item.m_Price);
 	static char aBuf[64];
 	if(Item.m_DefaultDays == ForeverDays)
-		str_format(aBuf, sizeof(aBuf), "Buy Item [%" PRId64 "%s]", Price, g_Config.m_SvCurrencyName);
+		str_format(aBuf, sizeof(aBuf), "Buy Item [%s]", FormatMoney(Price).c_str());
 	else
-		str_format(aBuf, sizeof(aBuf), "Buy Item for %d days [%" PRId64 "%s]", Item.m_DefaultDays, Price, g_Config.m_SvCurrencyName);
+		str_format(aBuf, sizeof(aBuf), "Buy Item for %d days [%s]", Item.m_DefaultDays, FormatMoney(Price).c_str());
 	return aBuf;
 }
 

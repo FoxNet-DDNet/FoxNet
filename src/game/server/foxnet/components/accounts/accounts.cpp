@@ -1151,7 +1151,7 @@ void CAccounts::ShowAccProfile(int ClientId, const char *pName)
 		GameServer()->SendChatTarget(ClientId, ConvertToSmallCaps("├──────     Stats"));
 		str_format(aBuf, sizeof(aBuf), "│ Level %" PRId64, Data.m_Level);
 		GameServer()->SendChatTarget(ClientId, aBuf);
-		str_format(aBuf, sizeof(aBuf), "│ %" PRId64 "%s", Data.m_Money, g_Config.m_SvCurrencyName);
+		str_format(aBuf, sizeof(aBuf), "│ %s", FormatMoney(Data.m_Money).c_str());
 		GameServer()->SendChatTarget(ClientId, aBuf);
 		str_format(aBuf, sizeof(aBuf), "│ %s Playtime", FormatPlaytime(Data.m_Playtime));
 		GameServer()->SendChatTarget(ClientId, aBuf);
@@ -1966,7 +1966,7 @@ void CAccounts::SendDailyRewardMail(const char *pUsername, int64_t Streak)
 	{
 		str_format(aPart, sizeof(aPart), "give_money %%d %" PRId64 ";", Money);
 		str_append(aCmd, aPart, sizeof(aCmd));
-		str_format(aPart, sizeof(aPart), "%" PRId64 "%s\n", Money, g_Config.m_SvCurrencyName);
+		str_format(aPart, sizeof(aPart), "%s\n", FormatMoney(Money).c_str());
 		str_append(aCmdName, aPart, sizeof(aCmdName));
 	}
 	if(Xp > 0)
@@ -2318,7 +2318,7 @@ void CAccounts::SendAdventMail(const char *pUsername, int64_t Year, int Day)
 	{
 		str_format(aPart, sizeof(aPart), "give_money %%d %" PRId64 ";", Money);
 		str_append(aCmd, aPart, sizeof(aCmd));
-		str_format(aPart, sizeof(aPart), "%" PRId64 "%s\n", Money, g_Config.m_SvCurrencyName);
+		str_format(aPart, sizeof(aPart), "%s\n", FormatMoney(Money).c_str());
 		str_append(aCmdName, aPart, sizeof(aCmdName));
 	}
 	if(Xp > 0)
@@ -2595,7 +2595,7 @@ void CAccounts::PayMoney(int PayerClientId, int ReceiverClientId, int64_t Amount
 			if(PayerHere)
 			{
 				GameServer()->m_aAccounts[PayerClientId].m_Money = pPayRes->m_PayerMoney;
-				str_format(aBuf, sizeof(aBuf), "You paid %s %" PRId64 "%s", ReceiverName.c_str(), Amount, g_Config.m_SvCurrencyName);
+				str_format(aBuf, sizeof(aBuf), "You paid %s %s", ReceiverName.c_str(), FormatMoney(Amount).c_str());
 				GameServer()->SendChatTarget(PayerClientId, aBuf);
 			}
 			if(ReceiverHere)
@@ -2603,7 +2603,7 @@ void CAccounts::PayMoney(int PayerClientId, int ReceiverClientId, int64_t Amount
 				// The money is already theirs in the database, the refresh picks
 				// the balance up; tell them now so it is not a silent change.
 				GameServer()->m_aAccounts[ReceiverClientId].m_LastMoneyFetch = 0;
-				str_format(aBuf, sizeof(aBuf), "You received %" PRId64 "%s from %s", Amount, g_Config.m_SvCurrencyName, PayerName.c_str());
+				str_format(aBuf, sizeof(aBuf), "You received %s from %s", FormatMoney(Amount).c_str(), PayerName.c_str());
 				GameServer()->SendChatTarget(ReceiverClientId, aBuf);
 			}
 			log_info("account", "'%s' paid '%s' %" PRId64, PayerName.c_str(), ReceiverName.c_str(), Amount);

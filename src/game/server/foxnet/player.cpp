@@ -264,7 +264,7 @@ void CPlayer::GivePlaytime(int64_t Amount)
 	Acc()->m_Playtime += Amount;
 
 	auto GivePlayerMoney = [this](int64_t Money) {
-		SendChatFmt("+%" PRId64 "%s for %" PRId64 " Hours of Playtime!", Money, g_Config.m_SvCurrencyName, int64_t(Acc()->m_Playtime / 60));
+		SendChatFmt("+%s for %" PRId64 " Hours of Playtime!", FormatMoney(Money).c_str(), int64_t(Acc()->m_Playtime / 60));
 		GiveMoney(Money, false);
 	};
 
@@ -358,7 +358,7 @@ bool CPlayer::CheckLevelUp(bool Silent)
 				str_format(aMoneyCmd, sizeof(aMoneyCmd), "give_money %s %d", "%d", MoneyReward);
 				str_append(aCmd, aMoneyCmd, sizeof(aCmd));
 				char aMoneyCmdName[128];
-				str_format(aMoneyCmdName, sizeof(aMoneyCmdName), "%d%s", MoneyReward, g_Config.m_SvCurrencyName);
+				str_format(aMoneyCmdName, sizeof(aMoneyCmdName), "%s", FormatMoney(MoneyReward).c_str());
 				str_append(aCmdName, aMoneyCmdName, sizeof(aCmdName));
 
 				str_format(aSubject, sizeof(aSubject), "Level %" PRId64 " Reward!", Acc()->m_Level);

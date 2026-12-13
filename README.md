@@ -27,7 +27,6 @@ Standalone command relay build and deployment: [docs/command-relay.md](docs/comm
 |sv_vote_menu_flags|Toggle Specific pages in the vote menu using flags|
 |sv_vote_skip_prefix|Whether to skip "│" in vote menu descriptions|
 |sv_accounts|Whether accounts are enabled or not|
-|sv_currency_name|What name the currency should be|
 |sv_levelup_money|How much money a player gets on level up|
 |sv_max_bet|Largest wager allowed in a gambling zone, 0 for no limit|
 |sv_playtime_money|How much money a player gets as playtime bonus|

@@ -487,7 +487,7 @@ bool CMoneyWheelZone::AddClient(int ClientId, const char *pBetOption)
 		m_TotalWager += Wager;
 
 		char aBuf[256];
-		str_format(aBuf, sizeof(aBuf), "You placed a bet of %" PRId64 " on %s", Wager, s_aOptions[Option].m_pName);
+		str_format(aBuf, sizeof(aBuf), "You placed a bet of %s on %s", FormatMoney(Wager).c_str(), s_aOptions[Option].m_pName);
 		GameServer()->SendChatTarget(ClientId, aBuf);
 	});
 	return true;
@@ -606,7 +606,7 @@ void CMoneyWheelZone::SendBroadcast(int ClientId)
 
 	if(pPlayer->Acc()->m_LoggedIn)
 	{
-		str_format(aBuf, sizeof(aBuf), "%" PRId64 "%s", pPlayer->Acc()->m_Money, g_Config.m_SvCurrencyName);
+		str_format(aBuf, sizeof(aBuf), "%s", FormatMoney(pPlayer->Acc()->m_Money).c_str());
 		Messages.push_back(aBuf);
 
 		if(pPlayer->m_Wager <= 0)
@@ -626,7 +626,7 @@ void CMoneyWheelZone::SendBroadcast(int ClientId)
 
 		str_format(aBuf, sizeof(aBuf), "\nPlayers: %d", m_Betters);
 		Messages.push_back(aBuf);
-		str_format(aBuf, sizeof(aBuf), "Total Bets: %" PRId64 "\n", m_TotalWager);
+		str_format(aBuf, sizeof(aBuf), "Total Bets: %s\n", FormatMoney(m_TotalWager).c_str());
 		Messages.push_back(aBuf);
 		if(m_StartDelay > 0)
 		{

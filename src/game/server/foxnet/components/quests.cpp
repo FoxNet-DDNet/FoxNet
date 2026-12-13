@@ -1197,7 +1197,7 @@ void CQuests::Claim(int ClientId, int Slot)
 				      }
 
 				      char aBuf[256];
-				      str_format(aBuf, sizeof(aBuf), "Daily quest complete: %s! +%" PRId64 "%s, +%" PRId64 " XP", QuestText.c_str(), Quest.m_Money, g_Config.m_SvCurrencyName, Quest.m_Xp);
+				      str_format(aBuf, sizeof(aBuf), "Daily quest complete: %s! +%s, +%" PRId64 " XP", QuestText.c_str(), FormatMoney(Quest.m_Money).c_str(), Quest.m_Xp);
 				      GameServer()->SendChatTarget(ClientId, aBuf);
 				      if(Quest.m_Money > 0)
 					      pPlayer->GiveMoney(Quest.m_Money, false);
@@ -1222,7 +1222,7 @@ void CQuests::SendRewardMail(const char *pUsername, const CQuest &Quest)
 	{
 		str_format(aPart, sizeof(aPart), "give_money %%d %" PRId64 ";", Quest.m_Money);
 		str_append(aCmd, aPart, sizeof(aCmd));
-		str_format(aPart, sizeof(aPart), "%" PRId64 "%s\n", Quest.m_Money, g_Config.m_SvCurrencyName);
+		str_format(aPart, sizeof(aPart), "%s\n", FormatMoney(Quest.m_Money).c_str());
 		str_append(aCmdName, aPart, sizeof(aCmdName));
 	}
 	if(Quest.m_Xp > 0)
@@ -1615,9 +1615,9 @@ void CQuests::ConQuests(IConsole::IResult *pResult, void *pUserData)
 			else if(Quest.m_Target > 1)
 				str_format(aProgress, sizeof(aProgress), " - %" PRId64 "/%" PRId64, Acc.m_aQuestProgress[Slot], Quest.m_Target);
 		}
-		str_format(aBuf, sizeof(aBuf), "[%s] %s%s (%" PRId64 "%s, %" PRId64 " XP)",
+		str_format(aBuf, sizeof(aBuf), "[%s] %s%s (%s, %" PRId64 " XP)",
 			s_apDifficultyNames[Quest.m_Difficulty], aQuest, aProgress,
-			Quest.m_Money, g_Config.m_SvCurrencyName, Quest.m_Xp);
+			FormatMoney(Quest.m_Money).c_str(), Quest.m_Xp);
 		pSelf->SendChatTarget(ClientId, aBuf);
 	}
 

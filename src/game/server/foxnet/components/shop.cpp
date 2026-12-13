@@ -247,7 +247,7 @@ bool CShop::BuyItem(CPlayer *pPlayer, const char *pName)
 	if(pAcc->m_Money < Price)
 	{
 		pPlayer->SendChatFmt("You don't have enough Money to buy %s", pCfg->m_pName);
-		pPlayer->SendChatFmt("You need atleast %d%s", Price, g_Config.m_SvCurrencyName);
+		pPlayer->SendChatFmt("You need atleast %s", FormatMoney(Price).c_str());
 		return false;
 	}
 
@@ -276,7 +276,7 @@ bool CShop::BuyItem(CPlayer *pPlayer, const char *pName)
 		if(!Ok)
 		{
 			pBuyer->SendChatFmt("Could not buy '%s', the purchase was not charged", pCfg->m_pName);
-			pBuyer->SendChatFmt("You need atleast %d%s", Price, g_Config.m_SvCurrencyName);
+			pBuyer->SendChatFmt("You need atleast %s", FormatMoney(Price).c_str());
 			return;
 		}
 

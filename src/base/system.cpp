@@ -565,4 +565,44 @@ std::optional<int64_t> ParseMoneyValue(const char *pStr)
 	return static_cast<int64_t>(Value);
 }
 
+std::string FormatMoney(int64_t Value)
+{
+	const char *pSign = Value < 0 ? "-" : "";
+	const uint64_t Abs = Value < 0 ? -(uint64_t)Value : (uint64_t)Value;
+	char aBuf[64];
+	if(Abs < 1000)
+	{
+		str_format(aBuf, sizeof(aBuf), "%s$%" PRIu64, pSign, Abs);
+		return aBuf;
+	}
+
+	static const char s_aSuffix[] = {'k', 'm', 'b', 't'};
+	int Unit = 0;
+	uint64_t Div = 1000;
+	while(Unit < 3 && Abs / Div >= 1000)
+	{
+		Div *= 1000;
+		Unit++;
+	}
+
+	// truncate so it never shows more than you have
+	// 4 significant digits, trailing zeros dropped
+	const uint64_t Whole = Abs / Div;
+	int Decimals = Whole < 10 ? 3 : Whole < 100 ? 2 : Whole < 1000 ? 1 : 0;
+	uint64_t Scale = 1;
+	for(int i = 0; i < Decimals; i++)
+		Scale *= 10;
+	uint64_t Frac = (Abs % Div) * Scale / Div;
+	while(Decimals > 0 && Frac % 10 == 0)
+	{
+		Frac /= 10;
+		Decimals--;
+	}
+	if(Decimals > 0)
+		str_format(aBuf, sizeof(aBuf), "%s$%" PRIu64 ".%0*" PRIu64 "%c", pSign, Whole, Decimals, Frac, s_aSuffix[Unit]);
+	else
+		str_format(aBuf, sizeof(aBuf), "%s$%" PRIu64 "%c", pSign, Whole, s_aSuffix[Unit]);
+	return aBuf;
+}
+
 // FoxNet>

@@ -1094,7 +1094,7 @@ void CPowerUps::CollectPowerup(const CPowerUp &Powerup, CPlayer *pPlayer)
 	{
 		pPlayer->GiveMoney(Value);
 		if(!HidePowerUps)
-			pPlayer->SendChatFmt("+%ld%s for collecting a PowerUp!", MsgAmount, g_Config.m_SvCurrencyName);
+			pPlayer->SendChatFmt("+%s for collecting a PowerUp!", FormatMoney(MsgAmount).c_str());
 	}
 	break;
 	case EPowerUp::BOOST:
