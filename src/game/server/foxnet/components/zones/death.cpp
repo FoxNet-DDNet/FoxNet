@@ -43,14 +43,11 @@ void CDeathZone::OnTick()
 			pChr->Die(pPlayer->GetCid(), WEAPON_WORLD);
 		}
 		// Walking the list directly avoids EntitiesOfType() heap-allocating a copy of
-		// every pickup drop pointer. Reset() only marks the entity for destruction --
-		// the world unlinks it later -- but cache the next pointer regardless so the
-		// walk cannot be derailed by the entity we just touched.
-		CEntity *pNext = nullptr;
-		for(CEntity *pEnt = GameServer()->m_World.FindFirst(CGameWorld::ENTTYPE_PICKUPDROP); pEnt; pEnt = pNext)
+		// every pickup drop pointer. Reset() only marks the entity for destruction.
+		CGameWorld::CEntityIterator Iterator(&GameServer()->m_World, CGameWorld::ENTTYPE_PICKUPDROP);
+		Iterator.AllowEntityRemoval();
+		while(CEntity *pEnt = Iterator.Next())
 		{
-			pNext = pEnt->TypeNext();
-
 			if(pEnt->MultiMapIdx() != MapIdx)
 				continue;
 

@@ -160,7 +160,8 @@ void CCollidableZone::HandleSolidQuads()
 		}
 	}
 
-	for(CEntity *pEnt = GameServer()->m_World.FindFirst(CGameWorld::ENTTYPE_PICKUPDROP); pEnt; pEnt = pEnt->TypeNext())
+	CGameWorld::CEntityIterator Iterator(&GameServer()->m_World, CGameWorld::ENTTYPE_PICKUPDROP);
+	while(CEntity *pEnt = Iterator.Next())
 	{
 		if(pEnt->MultiMapIdx() != MapIdx)
 			continue;
@@ -562,7 +563,8 @@ void CCollidableZone::HandlePickups()
 
 	const int MapIdx = (int)MultiMapIndex();
 
-	for(CEntity *pEnt = GameServer()->m_World.FindFirst(CGameWorld::ENTTYPE_PICKUPDROP); pEnt; pEnt = pEnt->TypeNext())
+	CGameWorld::CEntityIterator Iterator(&GameServer()->m_World, CGameWorld::ENTTYPE_PICKUPDROP);
+	while(CEntity *pEnt = Iterator.Next())
 	{
 		if(pEnt->MultiMapIdx() != MapIdx)
 			continue;

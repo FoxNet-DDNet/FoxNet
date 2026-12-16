@@ -519,15 +519,13 @@ void CGameContext::CreateExplosion(vec2 Pos, int Owner, int Weapon, bool NoDamag
 			if(Owner == -1 && ActivatedTeam != -1 && pChar->IsAlive() && pChar->Team() != ActivatedTeam)
 				continue;
 			// <FoxNet
-			CCharacter *pPlayerChar = GetPlayerChar(Owner);
-
-			if(Owner != pChr->GetPlayer()->GetCid() && Owner != -1)
+			if(Owner != pChar->GetPlayer()->GetCid() && Owner != -1)
 			{
-				if(pPlayerChar && pPlayerChar->Core()->m_Passive)
+				if(pOwnerChar && pOwnerChar->Core()->m_Passive)
 					continue;
-				if(pChr && pChr->Core()->m_Passive)
+				if(pChar->Core()->m_Passive)
 					continue;
-				if(pChr && !pChr->Core()->m_Hittable)
+				if(!pChar->Core()->m_Hittable)
 					continue;
 			}
 			// FoxNet>

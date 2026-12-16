@@ -186,9 +186,8 @@ void CMeteor::Tick()
 		const CCharacter *pOwner = GetCharacter();
 		float ClosestDistance = distance(PrevPos, Pos) + 1.0f;
 		std::optional<vec2> ClosestHitPos;
-		for(CCharacter *pChr = static_cast<CCharacter *>(GameWorld()->FindFirst(CGameWorld::ENTTYPE_CHARACTER));
-			pChr;
-			pChr = static_cast<CCharacter *>(pChr->TypeNext()))
+		CGameWorld::CEntityIterator Iterator(GameWorld(), CGameWorld::ENTTYPE_CHARACTER);
+		while(CCharacter *pChr = static_cast<CCharacter *>(Iterator.Next()))
 		{
 			if(pChr == pOwner || !pChr->CanCollide(m_Owner))
 				continue;

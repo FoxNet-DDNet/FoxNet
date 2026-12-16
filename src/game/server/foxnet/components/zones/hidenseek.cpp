@@ -95,10 +95,10 @@ static std::string MakeHudCount(const char *pLabel, int Current, int Maximum)
 void CHideAndSeekZone::KillPickupDrops()
 {
 	const int MapIdx = (int)MultiMapIndex();
-	CEntity *pNext = nullptr;
-	for(CEntity *pEnt = GameServer()->m_World.FindFirst(CGameWorld::ENTTYPE_PICKUPDROP); pEnt; pEnt = pNext)
+	CGameWorld::CEntityIterator Iterator(&GameServer()->m_World, CGameWorld::ENTTYPE_PICKUPDROP);
+	Iterator.AllowEntityRemoval();
+	while(CEntity *pEnt = Iterator.Next())
 	{
-		pNext = pEnt->TypeNext();
 		if(pEnt->MultiMapIdx() != MapIdx)
 			continue;
 
