@@ -297,6 +297,21 @@ void CCharacter::SetDeepFrozen(bool Active)
 	m_Core.m_DeepFrozen = Active;
 }
 
+void CCharacter::SetTelegunGun(bool Active)
+{
+	m_Core.m_HasTelegunGun = Active;
+}
+
+void CCharacter::SetTelegunGrenade(bool Active)
+{
+	m_Core.m_HasTelegunGrenade = Active;
+}
+
+void CCharacter::SetTelegunLaser(bool Active)
+{
+	m_Core.m_HasTelegunLaser = Active;
+}
+
 bool CCharacter::IsGrounded()
 {
 	int HitQuadId = -1;
@@ -439,14 +454,8 @@ void CCharacter::HandleNinja()
 				if(MultiMapIdx() != pChr->MultiMapIdx() && !g_Config.m_SvMultimapAllowInteraction)
 					continue;
 				// FoxNet>
-				// make sure we haven't Hit this object before
-				bool AlreadyHit = false;
-				for(int j = 0; j < m_NumObjectsHit; j++)
-				{
-					if(m_aHitObjects[j] == ClientId)
-						AlreadyHit = true;
-				}
-				if(AlreadyHit)
+				// Make sure we haven't hit this object during this ninja activation before.
+				if(m_NinjaHitClients.test(ClientId))
 					continue;
 
 				// check so we are sufficiently close
@@ -456,8 +465,7 @@ void CCharacter::HandleNinja()
 				// Hit a player, give them damage and stuffs...
 				GameServer()->CreateSound(pChr->m_Pos, SOUND_NINJA_HIT, TeamMask());
 				// set their velocity to fast upward (for now)
-				dbg_assert(m_NumObjectsHit < Server()->MaxClients(), "m_aHitObjects overflow");
-				m_aHitObjects[m_NumObjectsHit++] = ClientId;
+				m_NinjaHitClients.set(ClientId);
 
 				pChr->TakeDamage(vec2(0, -10.0f), g_pData->m_Weapons.m_Ninja.m_pBase->m_Damage, m_pPlayer->GetCid(), WEAPON_NINJA);
 			}
@@ -809,8 +817,8 @@ void CCharacter::FireWeapon()
 
 	case WEAPON_NINJA:
 	{
-		// reset Hit objects
-		m_NumObjectsHit = 0;
+		// Reset hit objects for this ninja activation.
+		m_NinjaHitClients.reset();
 
 		m_Core.m_Ninja.m_ActivationDir = Direction;
 		m_Core.m_Ninja.m_CurrentMoveTime = g_pData->m_Weapons.m_Ninja.m_Movetime * Server()->TickSpeed() / 1000;
@@ -3290,7 +3298,7 @@ bool CCharacter::StartDash()
 
 	// Exactly what firing the vanilla ninja sets up, because the client predicts this with its own
 	// ninja code: WEAPON_DASH is snapped as WEAPON_NINJA, so a ninja is what the client sees
-	m_NumObjectsHit = 0;
+	m_NinjaHitClients.reset();
 	m_Core.m_Ninja.m_ActivationDir = normalize(Target);
 	m_Core.m_Ninja.m_CurrentMoveTime = g_pData->m_Weapons.m_Ninja.m_Movetime * Server()->TickSpeed() / 1000;
 

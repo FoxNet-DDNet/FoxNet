@@ -10,6 +10,8 @@
 #include <game/mapitems.h>
 #include <game/race_state.h>
 
+#include <bitset>
+
 enum
 {
 	FAKETUNE_FREEZE = 1 << 0,
@@ -142,8 +144,7 @@ public:
 
 private:
 	// weapon info
-	int m_aHitObjects[MAX_CLIENTS];
-	int m_NumObjectsHit;
+	std::bitset<MAX_CLIENTS> m_NinjaHitClients;
 
 	int m_LastWeapon;
 	int m_QueuedWeapon;

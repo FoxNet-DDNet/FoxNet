@@ -11,6 +11,8 @@
 #include <game/server/foxnet/vehicles/ufo.h>
 #include <game/server/save.h>
 
+#include <bitset>
+
 class CPlayer;
 class CGameTeams;
 class CGameWorld;
@@ -72,6 +74,9 @@ public:
 	void SetHookHitDisabled(bool HookHitDisabled);
 	void SetLiveFrozen(bool Active);
 	void SetDeepFrozen(bool Active);
+	void SetTelegunGun(bool Active);
+	void SetTelegunGrenade(bool Active);
+	void SetTelegunLaser(bool Active);
 	void HandleWeaponSwitch();
 	void DoWeaponSwitch();
 
@@ -163,8 +168,7 @@ private:
 	int m_NeededFaketuning;
 
 	// weapon info
-	int m_aHitObjects[MAX_CLIENTS];
-	int m_NumObjectsHit;
+	std::bitset<MAX_CLIENTS> m_NinjaHitClients;
 
 	int m_LastWeapon;
 	int m_QueuedWeapon;

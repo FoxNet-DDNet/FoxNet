@@ -144,6 +144,7 @@ CGameContext::CGameContext(bool Resetting) :
 	m_aVoteReason[0] = '\0';
 	m_NumVoteOptions = 0;
 	m_VoteEnforce = VOTE_ENFORCE_UNKNOWN;
+	m_VoteVictim = -1;
 
 	m_LatestLog = 0;
 	mem_zero(&m_aLogs, sizeof(m_aLogs));
@@ -491,13 +492,15 @@ void CGameContext::CreateExplosion(vec2 Pos, int Owner, int Weapon, bool NoDamag
 	CClientMask TeamMask = CClientMask().set();
 	for(int i = 0; i < Num; i++)
 	{
-		auto *pChr = static_cast<CCharacter *>(apEnts[i]);
-		vec2 Diff = pChr->m_Pos - Pos;
+		auto *pChar = static_cast<CCharacter *>(apEnts[i]);
+		vec2 Diff = pChar->m_Pos - Pos;
 		vec2 ForceDir(0, 1);
+
 		float l = length(Diff);
 		if(l)
 			ForceDir = normalize(Diff);
 		l = 1 - std::clamp((l - InnerRadius) / (Radius - InnerRadius), 0.0f, 1.0f);
+
 		float Strength;
 		if(Owner == -1 || !m_apPlayers[Owner] || !m_apPlayers[Owner]->m_TuneZone)
 			Strength = GlobalTuning(MultiMapIdx)->m_ExplosionStrength;
@@ -508,11 +511,12 @@ void CGameContext::CreateExplosion(vec2 Pos, int Owner, int Weapon, bool NoDamag
 		if(!(int)Dmg)
 			continue;
 
-		if((GetPlayerChar(Owner) ? !GetPlayerChar(Owner)->GrenadeHitDisabled() : g_Config.m_SvHit) || NoDamage || Owner == pChr->GetPlayer()->GetCid())
+		CCharacter *pOwnerChar = GetPlayerChar(Owner);
+		if((pOwnerChar ? !pOwnerChar->GrenadeHitDisabled() : g_Config.m_SvHit) || NoDamage || Owner == pChar->GetPlayer()->GetCid())
 		{
-			if(Owner != -1 && pChr->IsAlive() && !pChr->CanCollide(Owner))
+			if(Owner != -1 && pChar->IsAlive() && !pChar->CanCollide(Owner))
 				continue;
-			if(Owner == -1 && ActivatedTeam != -1 && pChr->IsAlive() && pChr->Team() != ActivatedTeam)
+			if(Owner == -1 && ActivatedTeam != -1 && pChar->IsAlive() && pChar->Team() != ActivatedTeam)
 				continue;
 			// <FoxNet
 			CCharacter *pPlayerChar = GetPlayerChar(Owner);
@@ -528,9 +532,9 @@ void CGameContext::CreateExplosion(vec2 Pos, int Owner, int Weapon, bool NoDamag
 			}
 			// FoxNet>
 			// Explode at most once per team
-			int PlayerTeam = pChr->Team();
-			if((GetPlayerChar(Owner) ? GetPlayerChar(Owner)->GrenadeHitDisabled() : !g_Config.m_SvHit) || NoDamage)
+			if((pOwnerChar ? pOwnerChar->GrenadeHitDisabled() : !g_Config.m_SvHit) || NoDamage)
 			{
+				int PlayerTeam = pChar->Team();
 				if(PlayerTeam == TEAM_SUPER)
 					continue;
 				if(!TeamMask.test(PlayerTeam))
@@ -538,7 +542,7 @@ void CGameContext::CreateExplosion(vec2 Pos, int Owner, int Weapon, bool NoDamag
 				TeamMask.reset(PlayerTeam);
 			}
 
-			pChr->TakeDamage(ForceDir * Dmg * 2, (int)Dmg, Owner, Weapon);
+			pChar->TakeDamage(ForceDir * Dmg * 2, (int)Dmg, Owner, Weapon);
 		}
 	}
 }
@@ -1266,9 +1270,12 @@ void CGameContext::SendVoteStatus(int ClientId, int Total, int Yes, int No)
 
 void CGameContext::AbortVoteKickOnDisconnect(int ClientId)
 {
-	if(m_VoteCloseTime && ((str_startswith(m_aVoteCommand, "kick ") && str_toint(&m_aVoteCommand[5]) == ClientId) ||
-				      (str_startswith(m_aVoteCommand, "set_team ") && str_toint(&m_aVoteCommand[9]) == ClientId)))
+	if(m_VoteCloseTime &&
+		(IsKickVote() || IsSpecVote()) &&
+		m_VoteVictim == ClientId)
+	{
 		m_VoteEnforce = VOTE_ENFORCE_ABORT;
+	}
 }
 
 // <FoxNet
@@ -2727,6 +2734,7 @@ void CGameContext::OnCallVoteNetMessage(const CNetMsg_Cl_CallVote *pMsg, int Cli
 		}
 
 		m_VoteType = VOTE_TYPE_OPTION;
+		m_VoteVictim = -1;
 	}
 	else if(str_comp_nocase(pMsg->m_pType, "kick") == 0)
 	{
@@ -2820,7 +2828,7 @@ void CGameContext::OnCallVoteNetMessage(const CNetMsg_Cl_CallVote *pMsg, int Cli
 
 		if(GetDDRaceTeam(ClientId) != GetDDRaceTeam(KickId))
 		{
-			if(!g_Config.m_SvVoteKickMuteTime)
+			if(g_Config.m_SvVoteKickMuteTime != 0)
 			{
 				str_format(aChatmsg, sizeof(aChatmsg), "'%s' called for vote to mute '%s' (%s)", Server()->ClientName(ClientId), Server()->ClientName(KickId), aReason);
 				str_format(aSixupDesc, sizeof(aSixupDesc), "%2d: %s", KickId, Server()->ClientName(KickId));
@@ -2946,11 +2954,19 @@ void CGameContext::OnVoteNetMessage(const CNetMsg_Cl_Vote *pMsg, int ClientId)
 	if(!pMsg->m_Vote)
 		return;
 
-	// Allow the vote creator to cancel the vote
-	if(pPlayer->GetCid() == m_VoteCreator && pMsg->m_Vote == -1)
+	// Allow the vote creator and actively moderating player to cancel the vote
+	if(pMsg->m_Vote == -1)
 	{
-		m_VoteEnforce = VOTE_ENFORCE_CANCEL;
-		return;
+		if(pPlayer->GetCid() == m_VoteCreator)
+		{
+			m_VoteEnforce = VOTE_ENFORCE_CANCEL;
+			return;
+		}
+		if(pPlayer->m_Moderating)
+		{
+			m_VoteEnforce = VOTE_ENFORCE_NO_ADMIN;
+			return;
+		}
 	}
 
 	const int PreviousVote = pPlayer->m_Vote;
@@ -4630,6 +4646,9 @@ void CGameContext::RegisterDDRaceCommands()
 	Console()->Register("endless_hook", "?v[id]", CFGFLAG_SERVER, ConEndlessHook, this, "Gives you endless hook");
 	Console()->Register("unendless_hook", "?v[id]", CFGFLAG_SERVER, ConUnEndlessHook, this, "Removes endless hook from you");
 	Console()->Register("setswitch", "i[switch] ?i['0'|'1'] ?i[seconds]", CFGFLAG_SERVER, ConSetSwitch, this, "Toggle or set the switch on or off for the specified time (or indefinitely by default)");
+	Console()->Register("telegun", "", CFGFLAG_SERVER, ConToggleTelegunGun, this, "Toggles tele gun");
+	Console()->Register("telegrenade", "", CFGFLAG_SERVER, ConToggleTelegunGrenade, this, "Toggles tele grenade");
+	Console()->Register("telelaser", "", CFGFLAG_SERVER, ConToggleTelegunLaser, this, "Toggles tele laser");
 	Console()->Register("solo", "?v[id]", CFGFLAG_SERVER, ConSolo, this, "Puts you into solo part");
 	Console()->Register("unsolo", "?v[id]", CFGFLAG_SERVER, ConUnSolo, this, "Puts you out of solo part");
 	Console()->Register("freeze", "?v[id]", CFGFLAG_SERVER, ConFreeze, this, "Puts you into freeze");
@@ -4779,6 +4798,9 @@ void CGameContext::RegisterChatCommands()
 	Console()->Register("collision", "", CFGFLAG_CHAT | CMDFLAG_PRACTICE, ConPracticeToggleCollision, this, "Toggles collision");
 	Console()->Register("hookcollision", "", CFGFLAG_CHAT | CMDFLAG_PRACTICE, ConPracticeToggleHookCollision, this, "Toggles hook collision");
 	Console()->Register("hitothers", "?s['all'|'hammer'|'shotgun'|'grenade'|'laser']", CFGFLAG_CHAT | CMDFLAG_PRACTICE, ConPracticeToggleHitOthers, this, "Toggles hit others");
+	Console()->Register("telegun", "", CFGFLAG_CHAT | CMDFLAG_PRACTICE, ConPracticeToggleTelegunGun, this, "Toggles tele gun");
+	Console()->Register("telegrenade", "", CFGFLAG_CHAT | CMDFLAG_PRACTICE, ConPracticeToggleTelegunGrenade, this, "Toggles tele grenade");
+	Console()->Register("telelaser", "", CFGFLAG_CHAT | CMDFLAG_PRACTICE, ConPracticeToggleTelegunLaser, this, "Toggles tele laser");
 
 	Console()->Register("kill", "", CFGFLAG_CHAT, ConProtectedKill, this, "Kill yourself when kill-protected during a long game (use f1, kill for regular kill)");
 }

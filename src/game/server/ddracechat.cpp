@@ -685,6 +685,7 @@ void CGameContext::ConUnPractice(IConsole::IResult *pResult, void *pUserData)
 		return;
 	}
 
+	int RespawnTick = pSelf->Server()->Tick() - pSelf->Server()->TickSpeed() * 3 - 2;
 	for(int i = 0; i < MAX_CLIENTS; i++)
 	{
 		if(Teams.m_Core.Team(i) == Team)
@@ -697,6 +698,9 @@ void CGameContext::ConUnPractice(IConsole::IResult *pResult, void *pUserData)
 
 				if(!g_Config.m_SvPauseable && pPlayer2->IsPaused() == -1 * CPlayer::PAUSE_SPEC)
 					pPlayer2->Pause(CPlayer::PAUSE_PAUSED, true);
+
+				pPlayer2->m_DieTick = RespawnTick;
+				pPlayer2->m_PreviousDieTick = RespawnTick;
 			}
 		}
 	}
@@ -2288,6 +2292,36 @@ void CGameContext::ConPracticeToggleHitOthers(IConsole::IResult *pResult, void *
 		pChr->SetGrenadeHitDisabled(!pChr->GrenadeHitDisabled());
 	else if(str_comp(pResult->GetString(0), "laser") == 0)
 		pChr->SetLaserHitDisabled(!pChr->LaserHitDisabled());
+}
+
+void CGameContext::ConPracticeToggleTelegunGun(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameContext *pSelf = (CGameContext *)pUserData;
+	auto *pChr = pSelf->GetPracticeCharacter(pResult);
+	if(!pChr)
+		return;
+
+	pChr->SetTelegunGun(!pChr->HasTelegunGun());
+}
+
+void CGameContext::ConPracticeToggleTelegunGrenade(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameContext *pSelf = (CGameContext *)pUserData;
+	auto *pChr = pSelf->GetPracticeCharacter(pResult);
+	if(!pChr)
+		return;
+
+	pChr->SetTelegunGrenade(!pChr->HasTelegunGrenade());
+}
+
+void CGameContext::ConPracticeToggleTelegunLaser(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameContext *pSelf = (CGameContext *)pUserData;
+	auto *pChr = pSelf->GetPracticeCharacter(pResult);
+	if(!pChr)
+		return;
+
+	pChr->SetTelegunLaser(!pChr->HasTelegunLaser());
 }
 
 void CGameContext::ConPracticeAddWeapon(IConsole::IResult *pResult, void *pUserData)
