@@ -1796,6 +1796,8 @@ std::vector<const CItemConfig *> CAccounts::RewardCandidates(const std::vector<E
 			continue;
 		if(HasFlag(Cfg.m_Flags, EItemFlag::Upgrade))
 			continue;
+		if(!GameServer()->m_Shop.ItemBuyable(Cfg))
+			continue; // off-season
 		vItems.push_back(&Cfg);
 	}
 
@@ -1996,8 +1998,8 @@ void CAccounts::SendDailyRewardMail(const char *pUsername, int64_t Streak)
 // Hardcoded ranges, one row per December day, day 24 is the finale. One item of
 // m_MaxRarity is always in the draw, so the rarity range is what a day is
 // really worth. Item counts stay under what each range holds, see
-// RewardCandidates: the pool is 12 Common, 3 Uncommon, 11 Rare, 9 Epic,
-// 7 Mythic and 3 Legendary, so there is no asking for 4 Legendaries.
+// RewardCandidates: in December the pool is 12 Common, 3 Uncommon, 11 Rare,
+// 9 Epic, 6 Mythic and 3 Legendary, so there is no asking for 4 Legendaries.
 static const CAdventDay g_aAdventDays[ADVENT_MAX_DAYS] = {
 	{1500, 3000, 10, 15, 1, EItemRarity::Common, EItemRarity::Common},
 	{2000, 3500, 10, 18, 1, EItemRarity::Common, EItemRarity::Common},
