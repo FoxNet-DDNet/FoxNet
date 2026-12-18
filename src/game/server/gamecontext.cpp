@@ -1352,6 +1352,11 @@ void CGameContext::SendTuningParams(int ClientId, int Zone)
 	int NeededFakeTuning = pCharacter ? pCharacter->NeededFaketuning() : 0;
 
 	CTuningParams Params = TuningList(m_apPlayers[ClientId]->MultiMapIdx())[Zone];
+	// <FoxNet
+	// keep ufo tuning, otherwise the client predicts with real friction/gravity
+	if(pCharacter && pCharacter->m_Ufo.Active() && pCharacter->Core()->m_FakeTuned)
+		Params = pCharacter->Core()->m_FakeTuning;
+	// FoxNet>
 
 	if(NeededFakeTuning & FAKETUNE_SOLO)
 	{
