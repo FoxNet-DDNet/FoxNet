@@ -639,6 +639,8 @@ public:
 	void SetGunType(EGunType Type);
 
 	void DisableAllCosmetics();
+	// old entity lingers until its next tick when a cosmetic is toggled off and on in one tick
+	bool HasCosmeticEntity(int Type);
 
 	CPickupPet *m_pPickupPet;
 

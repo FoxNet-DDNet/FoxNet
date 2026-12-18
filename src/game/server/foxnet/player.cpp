@@ -1046,7 +1046,7 @@ void CPlayer::SetRotatingBall(bool Active)
 		return;
 	Cosmetics()->m_RotatingBall = Active;
 	const vec2 Pos = GetCharacter() ? GetCharacter()->GetPos() : vec2(0, 0);
-	if(Cosmetics()->m_RotatingBall)
+	if(Cosmetics()->m_RotatingBall && !HasCosmeticEntity(CGameWorld::ENTTYPE_ROTATING_BALL))
 		new CRotatingBall(&GameServer()->m_World, GetCid(), Pos);
 }
 
@@ -1056,7 +1056,7 @@ void CPlayer::SetEpicCircle(bool Active)
 		return;
 	Cosmetics()->m_EpicCircle = Active;
 	const vec2 Pos = GetCharacter() ? GetCharacter()->GetPos() : vec2(0, 0);
-	if(Cosmetics()->m_EpicCircle)
+	if(Cosmetics()->m_EpicCircle && !HasCosmeticEntity(CGameWorld::ENTTYPE_EPIC_CIRCLE))
 		new CEpicCircle(&GameServer()->m_World, GetCid(), Pos);
 }
 
@@ -1066,7 +1066,7 @@ void CPlayer::SetLovely(bool Active)
 		return;
 	Cosmetics()->m_Lovely = Active;
 	const vec2 Pos = GetCharacter() ? GetCharacter()->GetPos() : vec2(0, 0);
-	if(Cosmetics()->m_Lovely)
+	if(Cosmetics()->m_Lovely && !HasCosmeticEntity(CGameWorld::ENTTYPE_LOVELY))
 		new CLovely(&GameServer()->m_World, GetCid(), Pos);
 }
 
@@ -1076,7 +1076,7 @@ void CPlayer::SetTrail(int Type)
 		return;
 	Cosmetics()->m_Trail = Type;
 	const vec2 Pos = GetCharacter() ? GetCharacter()->GetPos() : vec2(0, 0);
-	if(Cosmetics()->m_Trail == TRAILTYPE_DOT)
+	if(Cosmetics()->m_Trail == TRAILTYPE_DOT && !HasCosmeticEntity(CGameWorld::ENTTYPE_DOT_TRAIL))
 		new CDotTrail(&GameServer()->m_World, GetCid(), Pos);
 }
 
@@ -1086,7 +1086,7 @@ void CPlayer::SetStaffInd(bool Active)
 		return;
 	Cosmetics()->m_StaffInd = Active;
 	const vec2 Pos = GetCharacter() ? GetCharacter()->GetPos() : vec2(0, 0);
-	if(Cosmetics()->m_StaffInd)
+	if(Cosmetics()->m_StaffInd && !HasCosmeticEntity(CGameWorld::ENTTYPE_STAFF_IND))
 		new CStaffInd(&GameServer()->m_World, GetCid(), Pos);
 }
 
@@ -1096,7 +1096,7 @@ void CPlayer::SetPickupPet(bool Active)
 		return;
 	Cosmetics()->m_PickupPet = Active;
 	const vec2 Pos = GetCharacter() ? GetCharacter()->GetPos() : vec2(0, 0);
-	if(Cosmetics()->m_PickupPet)
+	if(Cosmetics()->m_PickupPet && !HasCosmeticEntity(CGameWorld::ENTTYPE_PICKUPPET))
 		m_pPickupPet = new CPickupPet(&GameServer()->m_World, GetCid(), Pos);
 }
 
@@ -1106,7 +1106,7 @@ void CPlayer::SetLissajous(bool Active)
 		return;
 	Cosmetics()->m_Lissajous = Active;
 	const vec2 Pos = GetCharacter() ? GetCharacter()->GetPos() : vec2(0, 0);
-	if(Cosmetics()->m_Lissajous)
+	if(Cosmetics()->m_Lissajous && !HasCosmeticEntity(CGameWorld::ENTTYPE_LISSAJOUS))
 		new CLissajous(&GameServer()->m_World, GetCid(), Pos);
 }
 
@@ -1116,7 +1116,7 @@ void CPlayer::SetHalo(bool Active)
 		return;
 	Cosmetics()->m_Halo = Active;
 	const vec2 Pos = GetCharacter() ? GetCharacter()->GetPos() : vec2(0, 0);
-	if(Cosmetics()->m_Halo)
+	if(Cosmetics()->m_Halo && !HasCosmeticEntity(CGameWorld::ENTTYPE_HALO))
 		new CHalo(&GameServer()->m_World, GetCid(), Pos);
 }
 
@@ -1126,7 +1126,7 @@ void CPlayer::SetHeartHat(bool Active)
 		return;
 	Cosmetics()->m_HeartHat = Active;
 	const vec2 Pos = GetCharacter() ? GetCharacter()->GetPos() : vec2(0, 0);
-	if(Cosmetics()->m_HeartHat)
+	if(Cosmetics()->m_HeartHat && !HasCosmeticEntity(CGameWorld::ENTTYPE_HEART_HAT))
 		new CHeartHat(&GameServer()->m_World, GetCid(), Pos);
 }
 
@@ -1134,10 +1134,9 @@ void CPlayer::SetHatType(EHatType Type)
 {
 	if(Cosmetics()->m_HatType == Type)
 		return;
-	EHatType PrevType = Cosmetics()->m_HatType;
 	Cosmetics()->m_HatType = Type;
 	const vec2 Pos = GetCharacter() ? GetCharacter()->GetPos() : vec2(0, 0);
-	if(Cosmetics()->m_HatType != EHatType::None && PrevType == EHatType::None)
+	if(Type != EHatType::None && !HasCosmeticEntity(CGameWorld::ENTTYPE_HEAD_ITEM))
 		new CHeadItem(&GameServer()->m_World, GetCid(), Pos, vec2(0, -45.0f));
 }
 
@@ -1145,10 +1144,9 @@ void CPlayer::SetPetType(EPetType Type)
 {
 	if(Cosmetics()->m_PetType == Type)
 		return;
-	EPetType PrevType = Cosmetics()->m_PetType;
 	Cosmetics()->m_PetType = Type;
 	const vec2 Pos = GetCharacter() ? GetCharacter()->GetPos() : vec2(0, 0);
-	if(Cosmetics()->m_PetType != EPetType::None && PrevType == EPetType::None)
+	if(Cosmetics()->m_PetType != EPetType::None && !HasCosmeticEntity(CGameWorld::ENTTYPE_PIXEL_PET))
 		new CPixelPet(&GameServer()->m_World, GetCid(), Pos);
 }
 // NOLINTEND(clang-analyzer-unix.Malloc)
@@ -1271,6 +1269,14 @@ void CPlayer::SetAbility(EAbility Type)
 void CPlayer::DisableAllCosmetics()
 {
 	Cosmetics()->Reset();
+}
+
+bool CPlayer::HasCosmeticEntity(int Type)
+{
+	for(CEntity *pEnt : GameServer()->m_World.EntitiesOfType(Type))
+		if(static_cast<CEntityOwned *>(pEnt)->m_Owner == GetCid())
+			return true;
+	return false;
 }
 
 int CPlayer::NumDDraceHudRows()
