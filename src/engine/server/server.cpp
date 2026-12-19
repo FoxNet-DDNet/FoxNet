@@ -269,7 +269,8 @@ void CServerBan::OnBanChanged(const NETADDR *pAddr, const CBanInfo &Info)
 {
 	char aTarget[NETADDR_MAXSTRSIZE];
 	net_addr_str(pAddr, aTarget, sizeof(aTarget), false);
-	if(!m_pServer->RelayApplying())
+	// Vote bans stay on this server
+	if(!m_pServer->RelayApplying() && m_pServer->m_RconClientId != IServer::RCON_CID_VOTE)
 	{
 		// The ban goes onto the relay before the antibot is told about it. The
 		// antibot publishes its ban evasion fingerprint from the notification
