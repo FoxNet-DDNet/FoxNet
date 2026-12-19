@@ -583,6 +583,7 @@ public:
 	// Checks if player can vote and notify them about the reason
 	bool RateLimitPlayerVote(int ClientId);
 	bool RateLimitPlayerMapVote(int ClientId) const;
+	bool RateLimitPlayerKickVote(int ClientId) const; // FoxNet
 
 	void OnUpdatePlayerServerInfo(CJsonWriter *pJsonWriter, int ClientId) override;
 	void ReadCensorList();

@@ -136,9 +136,15 @@ void CPlayer::Reset()
 	//
 	// Otherwise, block voting in the beginning after joining.
 	if(Now > GameServer()->m_NonEmptySince + 10 * TickSpeed)
+	{
 		m_FirstVoteTick = Now + g_Config.m_SvJoinVoteDelay * TickSpeed;
+		m_FirstKickVoteTick = Now + g_Config.m_SvJoinVoteKickDelay * TickSpeed;
+	}
 	else
+	{
 		m_FirstVoteTick = Now;
+		m_FirstKickVoteTick = Now;
+	}
 
 	m_NotEligibleForFinish = false;
 	m_EligibleForFinishCheck = 0;

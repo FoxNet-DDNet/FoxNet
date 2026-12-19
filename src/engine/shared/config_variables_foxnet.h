@@ -18,6 +18,7 @@ MACRO_CONFIG_STR(FoxExampleStr, fox_example_str, 100, "FoxNet", CFGFLAG_SERVER, 
 MACRO_CONFIG_INT(SvFoxNetType, sv_foxnet_type, 0, 0, 2, CFGFLAG_SERVER, "(Change Gametype Color) 0=Gores | 1=DDRace | 2=FoxNetwork")
 
 MACRO_CONFIG_INT(SvRandomMapVoteOnStart, sv_random_map_vote_on_start, 0, 0, 1, CFGFLAG_SERVER, "Call a random map vote on server startup")
+MACRO_CONFIG_INT(SvJoinVoteKickDelay, sv_join_vote_kick_delay, 300, 0, 9999, CFGFLAG_SERVER, "Add a delay before recently joined players can call or participate in a kick/spec vote (in seconds, at least sv_join_vote_delay)")
 MACRO_CONFIG_INT(SvVoteSkipPrefix, sv_vote_skip_prefix, 1, 0, 1, CFGFLAG_SERVER, "Skips Prefixes for the vote message when calling a vote")
 MACRO_CONFIG_INT(SvVoteVetoRequireRace, sv_vote_veto_require_race, 1, 0, 1, CFGFLAG_SERVER, "Only grant veto rights for a long active race, ignoring time spent connected (see sv_vote_veto_time)")
 MACRO_CONFIG_INT(SvVoteVetoMapOnly, sv_vote_veto_map_only, 0, 0, 1, CFGFLAG_SERVER, "Only allow votes that change the current map to be vetoed (see sv_vote_veto_time)")

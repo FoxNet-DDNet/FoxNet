@@ -1545,6 +1545,8 @@ void CGameContext::OnTick()
 					// can't vote in kick and spec votes in the beginning after joining
 					if((IsKickVote() || IsSpecVote()) && Now < m_apPlayers[i]->m_FirstVoteTick)
 						continue;
+					if((IsKickVote() || IsSpecVote()) && Now < m_apPlayers[i]->m_FirstKickVoteTick && !Server()->IsRconAuthed(i))
+						continue;
 
 					// don't count votes by blacklisted clients
 					if(g_Config.m_SvDnsblVote && !m_pServer->DnsblWhite(i) && !SinglePlayer)
@@ -2746,6 +2748,8 @@ void CGameContext::OnCallVoteNetMessage(const CNetMsg_Cl_CallVote *pMsg, int Cli
 			SendChatTarget(ClientId, "Server does not allow voting to kick players");
 			return;
 		}
+		if(RateLimitPlayerKickVote(ClientId))
+			return;
 		if(!Server()->IsRconAuthed(ClientId) && time_get() < m_apPlayers[ClientId]->m_LastKickVote + (time_freq() * g_Config.m_SvVoteKickDelay))
 		{
 			str_format(aChatmsg, sizeof(aChatmsg), "There's a %d second wait time between kick votes for each player please wait %d second(s)",
@@ -2878,6 +2882,8 @@ void CGameContext::OnCallVoteNetMessage(const CNetMsg_Cl_CallVote *pMsg, int Cli
 			SendChatTarget(ClientId, "Server does not allow voting to move players to spectators");
 			return;
 		}
+		if(RateLimitPlayerKickVote(ClientId))
+			return;
 
 		int SpectateId = str_toint(pMsg->m_pValue);
 
@@ -6244,6 +6250,18 @@ bool CGameContext::RateLimitPlayerVote(int ClientId)
 		return true;
 	}
 	return false;
+}
+
+bool CGameContext::RateLimitPlayerKickVote(int ClientId) const
+{
+	const int64_t TicksLeft = m_apPlayers[ClientId]->m_FirstKickVoteTick - Server()->Tick();
+	if(TicksLeft <= 0 || Server()->IsRconAuthed(ClientId))
+		return false;
+
+	char aChatMessage[128];
+	str_format(aChatMessage, sizeof(aChatMessage), "You must wait %d seconds before making your first kick or spectate vote.", (int)(TicksLeft / Server()->TickSpeed()) + 1);
+	SendChatTarget(ClientId, aChatMessage);
+	return true;
 }
 
 bool CGameContext::RateLimitPlayerMapVote(int ClientId) const

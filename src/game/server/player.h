@@ -404,6 +404,7 @@ public:
 	bool m_DND;
 	bool m_Whispers;
 	int64_t m_FirstVoteTick;
+	int64_t m_FirstKickVoteTick; // FoxNet
 	char m_aTimeoutCode[64];
 
 	void ProcessPause();
