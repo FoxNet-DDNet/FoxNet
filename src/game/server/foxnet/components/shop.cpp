@@ -325,11 +325,12 @@ bool CShop::GiveItem(CPlayer *pPlayer, const CItemConfig *pItem, int Days, const
 	{
 		int EffectiveDays = (Days < 0) ? pItem->m_DefaultDays : Days;
 		int64_t Duration = int64_t(EffectiveDays) * 86400;
+		const bool OwnedForever = Owned && Entry.m_ExpiresAt == ForeverDays;
 		if(Owned)
 			Entry.m_ExpiresAt += Duration;
 		else
 			Entry.m_ExpiresAt = Now + Duration;
-		if(Days == ForeverDays || EffectiveDays == ForeverDays)
+		if(OwnedForever || Days == ForeverDays || EffectiveDays == ForeverDays)
 			Entry.m_ExpiresAt = ForeverDays;
 		Entry.m_Quantity = 1;
 	}
