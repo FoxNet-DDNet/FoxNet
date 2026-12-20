@@ -1734,7 +1734,7 @@ void CAccounts::ConReport(IConsole::IResult *pResult, void *pUserData)
 				    WebhookFormat::Name(pAgainstPlayer->Acc()->m_LoggedIn ? pAgainstPlayer->Acc()->m_aUsername : "No Account") + ") [||" +
 				    WebhookFormat::EscapeText(pSelf->Server()->ClientAddrString(AgainstId, false)) + "||]\n" +
 				    WebhookFormat::CodeBlock(pReportText);
-	pSelf->Server()->SendWebhookMessage(IServer::EWebhookCategory::REPORTS, g_Config.m_DcReportsWebhookUrl, Message.c_str(), "[REPORT] - Player");
+	pSelf->Server()->SendReport(AgainstId, Message.c_str());
 
 	pPlayer->m_LastReport = pSelf->Server()->Tick();
 	pPlayer->SendChat("Report sent!");

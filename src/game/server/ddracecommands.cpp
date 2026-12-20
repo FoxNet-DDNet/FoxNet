@@ -637,9 +637,20 @@ void CGameContext::ConUploadDemo(IConsole::IResult *pResult, void *pUserData)
 		return;
 	}
 
-	// How far into the run the copy reaches, so the message and the filename say
-	// what you are getting. Zero when the player has not crossed the start line.
-	float Time = 0.0f;
+	const int MaxSeconds = g_Config.m_SvDemoReplayLength;
+	int Seconds = 0;
+	if(pResult->NumArguments() > 1)
+	{
+		if(pResult->GetInteger(1) <= 0)
+		{
+			pSelf->Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "upload_demo", "The length must be at least 1 second");
+			return;
+		}
+		Seconds = MaxSeconds > 0 ? std::min(pResult->GetInteger(1), MaxSeconds) : pResult->GetInteger(1);
+	}
+
+	// How far into the run the demo reaches, negative when the player is not racing.
+	float Time = -1.0f;
 	const CCharacter *pChr = pPlayer->GetCharacter();
 	if(pChr && pChr->m_DDRaceState == ERaceState::STARTED)
 		Time = (pSelf->Server()->Tick() - pChr->m_StartTime) / (float)pSelf->Server()->TickSpeed();
@@ -648,12 +659,13 @@ void CGameContext::ConUploadDemo(IConsole::IResult *pResult, void *pUserData)
 	const char *pRequestedBy = pResult->m_ClientId >= 0 ? pSelf->Server()->ClientName(pResult->m_ClientId) : "rcon";
 
 	char aBuf[160];
-	if(pSelf->Server()->UploadRunDemo(Victim, Time, pAccountUsername, pRequestedBy))
-		str_format(aBuf, sizeof(aBuf), "Sending the run of '%s' so far to the records channel", pSelf->Server()->ClientName(Victim));
-	else if(pSelf->Server()->IsRecording(Victim))
-		str_format(aBuf, sizeof(aBuf), "Not sending: the run of '%s' was already sent a moment ago", pSelf->Server()->ClientName(Victim));
+	const bool HasRun = pSelf->Server()->IsRecording(Victim);
+	if(const char *pError = pSelf->Server()->UploadDemo(Victim, Seconds, Time, pAccountUsername, pRequestedBy))
+		str_format(aBuf, sizeof(aBuf), "Not sending '%s': %s", pSelf->Server()->ClientName(Victim), pError);
+	else if(Seconds > 0)
+		str_format(aBuf, sizeof(aBuf), "Sending the last %d seconds of '%s' to the records channel", Seconds, pSelf->Server()->ClientName(Victim));
 	else
-		str_format(aBuf, sizeof(aBuf), "No run demo is being recorded for '%s'", pSelf->Server()->ClientName(Victim));
+		str_format(aBuf, sizeof(aBuf), "Sending %s of '%s' to the records channel", HasRun ? "the run so far" : "everything recorded", pSelf->Server()->ClientName(Victim));
 	pSelf->Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "upload_demo", aBuf);
 }
 

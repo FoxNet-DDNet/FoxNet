@@ -1254,7 +1254,10 @@ int CServer::SendMsg(CMsgPacker *pMsg, int Flags, int ClientId)
 					Recorder.RecordMessage(Pack6.Data(), Pack6.Size());
 			if(m_pRunDemoRecorder)
 				for(int i = 0; i < MAX_CLIENTS; ++i)
-					m_pRunDemoRecorder->Message(i, Pack6.Data(), Pack6.Size());
+				{
+					const CPacker &Pack = m_aClients[i].m_Sixup ? Pack7 : Pack6;
+					m_pRunDemoRecorder->Message(i, Pack.Data(), Pack.Size());
+				}
 		}
 
 		if(!(Flags & MSGFLAG_NOSEND))
@@ -1351,6 +1354,9 @@ void CServer::DoSnapshot()
 			m_aDemoRecorder[RECORDER_AUTO].RecordSnapshot(Tick(), Data.AsSnapshot(), SnapshotSize);
 	}
 
+	if(m_pRunDemoRecorder)
+		m_pRunDemoRecorder->SetReplayLength(Config()->m_SvDemoReplayLength); // FoxNet
+
 	// create snapshots for all clients
 	for(int i = 0; i < MaxClients(); i++)
 	{
@@ -1372,6 +1378,13 @@ void CServer::DoSnapshot()
 		// Set sv_demo_full_tick_rate 0 to go back to recording only what is sent.
 		const bool RecordDemo = IsRecording(i) && (IsGlobalSnap || !IsSixup(i));
 
+		// The rolling replay takes whatever is built anyway and only asks for global ticks
+		const bool KeepReplay = m_pRunDemoRecorder && Config()->m_SvDemoReplayLength > 0;
+		if(KeepReplay && !m_pRunDemoRecorder->IsReplayActive(i))
+			StartReplay(i);
+		else if(!KeepReplay)
+			StopReplay(i);
+
 		bool SendSnap = true;
 
 		// this client is trying to recover, don't spam snapshots
@@ -1389,7 +1402,7 @@ void CServer::DoSnapshot()
 				SendSnap = false;
 		}
 
-		if(!SendSnap && !(RecordDemo && Config()->m_SvDemoFullTickRate))
+		if(!SendSnap && !(RecordDemo && Config()->m_SvDemoFullTickRate) && !(KeepReplay && IsGlobalSnap))
 			continue;
 		// FoxNet>
 
@@ -1397,7 +1410,7 @@ void CServer::DoSnapshot()
 			m_SnapshotBuilder.Init(m_aClients[i].m_Sixup);
 
 			// only snap events on global ticks
-			GameServer()->OnSnap(i, IsGlobalSnap, RecordDemo);
+			GameServer()->OnSnap(i, IsGlobalSnap, RecordDemo || KeepReplay);
 
 			// finish snapshot
 			CSnapshotBuffer Data;
@@ -1703,6 +1716,9 @@ int CServer::DelClientCallback(int ClientId, const char *pReason, void *pUser)
 		pThis->GameServer()->OnClientDataDrop(ClientId, pThis->m_aClients[ClientId].m_pPersistentData);
 	if(pThis->m_pRunDemoRecorder)
 		pThis->m_pRunDemoRecorder->Abort(ClientId);
+	pThis->StopReplay(ClientId);
+	pThis->m_aLastRunDemoUploadTick[ClientId] = 0;
+	pThis->m_aLastReportDemoTick[ClientId] = 0;
 
 	pThis->m_aClients[ClientId].m_State = CClient::STATE_EMPTY;
 	pThis->m_aClients[ClientId].m_DnsblState = EDnsblState::NONE;
@@ -3942,11 +3958,11 @@ int CServer::Run()
 	m_pConsole->StoreCommands(false);
 	m_ModerationEventsReady = true;
 	m_pRegister->OnConfigChange();
-	if(g_Config.m_DcRecordsWebhookUrl[0])
+	if(g_Config.m_DcRecordsWebhookUrl[0] || g_Config.m_DcReportsWebhookUrl[0])
 	{
 		char aRunDemoFolder[IO_MAX_PATH_LENGTH];
 		Storage()->GetCompletePath(IStorage::TYPE_SAVE, "demos/runs", aRunDemoFolder, sizeof(aRunDemoFolder));
-		m_pRunDemoRecorder = std::make_unique<CRunDemoRecorder>(Storage(), m_pHttp, &m_SnapshotDelta, aRunDemoFolder, g_Config.m_DcRecordsWebhookUrl, this->Port(), g_Config.m_SvAccountsInstance);
+		m_pRunDemoRecorder = std::make_unique<CRunDemoRecorder>(Storage(), m_pHttp, &m_SnapshotDelta, &m_SnapshotDeltaSixup, aRunDemoFolder, g_Config.m_DcRecordsWebhookUrl, g_Config.m_DcReportsWebhookUrl, this->Port(), g_Config.m_SvAccountsInstance);
 	}
 
 	if(m_AuthManager.IsGenerated())
@@ -4683,9 +4699,14 @@ void CServer::DemoRecorder_HandleAutoStart()
 	}
 }
 
+bool CServer::RecordsRuns() const
+{
+	return m_pRunDemoRecorder && m_pRunDemoRecorder->HasRecordsWebhook();
+}
+
 void CServer::SaveDemo(int ClientId, float Time, std::shared_ptr<std::atomic<int>> pRank, bool RankUnchanged, const char *pAccountUsername, bool TeamSaved)
 {
-	if(m_pRunDemoRecorder)
+	if(RecordsRuns())
 	{
 		m_pRunDemoRecorder->Finish(ClientId, Time, ClientName(ClientId), std::move(pRank), RankUnchanged, pAccountUsername, TeamSaved);
 		return;
@@ -4703,7 +4724,7 @@ void CServer::SaveDemo(int ClientId, float Time, std::shared_ptr<std::atomic<int
 
 void CServer::StartRecord(int ClientId)
 {
-	if(m_pRunDemoRecorder)
+	if(RecordsRuns())
 	{
 		m_aLastRunDemoUploadTick[ClientId] = 0;
 		m_pRunDemoRecorder->Start(ClientId, GameServer()->NetVersion(), GameServer()->Map()->BaseName(), m_aCurrentMapSha256[MAP_TYPE_SIX], m_aCurrentMapCrc[MAP_TYPE_SIX]);
@@ -4731,7 +4752,7 @@ void CServer::StartRecord(int ClientId)
 
 void CServer::StopRecord(int ClientId)
 {
-	if(m_pRunDemoRecorder)
+	if(RecordsRuns())
 	{
 		m_pRunDemoRecorder->Abort(ClientId);
 		return;
@@ -4744,28 +4765,65 @@ void CServer::StopRecord(int ClientId)
 
 bool CServer::IsRecording(int ClientId)
 {
-	if(m_pRunDemoRecorder && ClientId >= 0 && ClientId < MAX_CLIENTS)
+	if(RecordsRuns() && ClientId >= 0 && ClientId < MAX_CLIENTS)
 		return m_pRunDemoRecorder->IsRecording(ClientId);
 	return m_aDemoRecorder[ClientId].IsRecording();
 }
 
-bool CServer::UploadRunDemo(int ClientId, float Time, const char *pAccountUsername, const char *pRequestedBy)
+const char *CServer::UploadDemo(int ClientId, int Seconds, float Time, const char *pAccountUsername, const char *pRequestedBy)
 {
-	if(!m_pRunDemoRecorder || ClientId < 0 || ClientId >= MAX_CLIENTS)
-		return false;
-	if(!m_pRunDemoRecorder->IsRecording(ClientId))
-		return false;
+	if(!RecordsRuns())
+		return "dc_records_webhook_url was not set when the server started";
+	const bool SendRun = Seconds <= 0 && m_pRunDemoRecorder->IsRecording(ClientId);
+	if(!SendRun && !m_pRunDemoRecorder->IsReplayActive(ClientId))
+		return "nothing is being recorded for this player";
 	if(m_aLastRunDemoUploadTick[ClientId] && Tick() - m_aLastRunDemoUploadTick[ClientId] < TickSpeed() * RUN_DEMO_UPLOAD_COOLDOWN_SECONDS)
-		return false;
+		return "a demo of this player was already sent a moment ago";
+	if(SendRun)
+		m_pRunDemoRecorder->Dump(ClientId, std::max(Time, 0.0f), ClientName(ClientId), pAccountUsername, pRequestedBy);
+	else if(!m_pRunDemoRecorder->UploadReplay(ClientId, Seconds, Time, ClientName(ClientId), pAccountUsername, pRequestedBy))
+		return "the demo recorder is overloaded";
 	m_aLastRunDemoUploadTick[ClientId] = Tick();
-	m_pRunDemoRecorder->Dump(ClientId, Time, ClientName(ClientId), pAccountUsername, pRequestedBy);
-	return true;
+	return nullptr;
+}
+
+void CServer::StartReplay(int ClientId)
+{
+	const CClient &Client = m_aClients[ClientId];
+	const int MapType = Client.m_Sixup ? MAP_TYPE_SIXUP : MAP_TYPE_SIX;
+	const char *pMap = GameServer()->Map()->BaseName();
+	SHA256_DIGEST Sha256 = m_aCurrentMapSha256[MapType];
+	unsigned Crc = m_aCurrentMapCrc[MapType];
+	if(Client.m_OverrideMapActive)
+	{
+		pMap = Client.m_aOverrideMapName;
+		const unsigned char *pData;
+		unsigned Size;
+		if(Client.m_pVisualMapData)
+		{
+			Sha256 = sha256(Client.m_pVisualMapData, Client.m_VisualMapSize);
+			Crc = Client.m_VisualMapCrc;
+		}
+		else if(!GameServer()->MapData(pMap, Client.m_Sixup, &pData, &Size, &Sha256, &Crc))
+			return;
+	}
+	m_pRunDemoRecorder->StartReplay(ClientId, Client.m_Sixup ? GAME_NETVERSION7 : GameServer()->NetVersion(), pMap, Sha256, Crc, Client.m_Sixup);
+}
+
+void CServer::StopReplay(int ClientId)
+{
+	if(m_pRunDemoRecorder)
+		m_pRunDemoRecorder->StopReplay(ClientId);
 }
 
 void CServer::StopDemos()
 {
 	if(m_pRunDemoRecorder)
+	{
 		m_pRunDemoRecorder->AbortAll();
+		for(int i = 0; i < MAX_CLIENTS; i++)
+			StopReplay(i);
+	}
 	for(int i = 0; i < NUM_RECORDERS; i++)
 	{
 		if(!m_aDemoRecorder[i].IsRecording())
@@ -5983,6 +6041,8 @@ bool CServer::SendMapByName(int ClientId, const char *pMapName, bool VisualOnly)
 		SendMsg(&Msg, MSGFLAG_VITAL | MSGFLAG_FLUSH, ClientId);
 	}
 
+	StopReplay(ClientId);
+
 	// Prepare client for chunk requests
 	m_aClients[ClientId].m_OverrideMapReloading = true;
 	m_aClients[ClientId].m_NextMapChunk = 0;
@@ -6600,6 +6660,30 @@ void CServer::SendWebhookMessage(EWebhookCategory Category, const char *pUrl, co
 	}
 	if(Category != EWebhookCategory::REPORTS && WasDelayedQueueEmpty && !Queue.empty())
 		m_WebhookNextSendAt = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+}
+
+void CServer::SendReport(int AgainstId, const char *pMessage)
+{
+	const char *pTitle = "[REPORT] - Player";
+	// Several reports at once would all send the same demo
+	const bool Cooldown = m_aLastReportDemoTick[AgainstId] && Tick() - m_aLastReportDemoTick[AgainstId] < TickSpeed() * RUN_DEMO_UPLOAD_COOLDOWN_SECONDS;
+	if(m_pRunDemoRecorder && !Cooldown && str_comp(m_pRunDemoRecorder->ReportsWebhookUrl(), g_Config.m_DcReportsWebhookUrl) == 0)
+	{
+		char aServerTitle[256];
+		str_format(aServerTitle, sizeof(aServerTitle), "server: %d%s", Port(), FormatServerInsntance(" | "));
+		const std::string Title = WebhookTitle(pTitle);
+		// Discord limits field values to 1024 characters
+		const std::string Content = str_length(pMessage) <= 1000 ?
+						    "\"fields\":[{\"name\":\"" + EscapeJsonString(Title.c_str()) + "\",\"value\":\"" + EscapeJsonString(pMessage) + "\",\"inline\":false}]" :
+						    "\"description\":\"" + EscapeJsonString(("**" + Title + "**\n" + pMessage).c_str()) + "\"";
+		std::string Payload = "{\"username\":\"Reports\",\"embeds\":[{\"title\":\"" + EscapeJsonString(WebhookTitle(aServerTitle).c_str()) + "\",\"color\":" + std::to_string(0x3498db) + "," + Content + "}],\"allowed_mentions\":{\"parse\":[]}}";
+		if(m_pRunDemoRecorder->SendReport(AgainstId, Config()->m_SvDemoReplayLength, ClientName(AgainstId), std::move(Payload)))
+		{
+			m_aLastReportDemoTick[AgainstId] = Tick();
+			return;
+		}
+	}
+	SendWebhookMessage(EWebhookCategory::REPORTS, g_Config.m_DcReportsWebhookUrl, pMessage, pTitle);
 }
 
 void CServer::SendModerationEvent(const CModerationEvent &Event)

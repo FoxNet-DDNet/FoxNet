@@ -31,6 +31,9 @@ class CRunDemoRecorder
 	static constexpr size_t MAX_QUEUED_EVENTS = 8192;
 	static constexpr int64_t PART_LIMIT = 19'000'000;
 	static constexpr int MAX_PARTS = 10;
+	static constexpr int REPLAY_SEGMENT_SECONDS = 60;
+	// Discord only takes 10 MiB per file on servers without boosts
+	static constexpr int64_t REPLAY_SIZE_LIMIT = 9'000'000;
 	static constexpr int64_t DISCORD_FILE_LIMIT = 20'000'000;
 	// Discord caps a message request at 25 MiB; reserve 1 MiB for multipart framing.
 	static constexpr int64_t DISCORD_REQUEST_FILE_BUDGET = 24 * 1024 * 1024;
@@ -43,6 +46,9 @@ class CRunDemoRecorder
 		FINISH,
 		DUMP,
 		ABORT,
+		REPLAY_START,
+		REPLAY_STOP,
+		REPLAY_CLIP,
 	};
 
 	struct CEvent
@@ -59,9 +65,12 @@ class CRunDemoRecorder
 		std::string m_Player;
 		std::string m_AccountUsername;
 		std::string m_RequestedBy;
+		std::string m_ReportPayload;
 		std::shared_ptr<std::atomic<int>> m_pRank;
 		bool m_RankUnchanged = false;
 		bool m_TeamSaved = false;
+		bool m_Sixup = false;
+		int m_Seconds = 0;
 		std::vector<unsigned char> m_Data;
 	};
 
@@ -69,6 +78,7 @@ class CRunDemoRecorder
 	{
 		std::string m_Base;
 		std::shared_ptr<std::atomic<int>> m_pRank;
+		std::string m_ReportPayload; // Only set for reports
 	};
 
 	struct CRun
@@ -84,11 +94,41 @@ class CRunDemoRecorder
 		bool m_Overflow = false;
 	};
 
+	struct CKeyFrame
+	{
+		int m_Tick;
+		int64_t m_Offset;
+	};
+
+	struct CReplaySegment
+	{
+		std::string m_File;
+		int64_t m_HeaderSize = 0;
+		int64_t m_Size = 0;
+		int m_LastTick = -1;
+		std::vector<CKeyFrame> m_vKeyFrames;
+	};
+
+	// Rolling recording of the last minutes of a client, independent of runs.
+	struct CReplay
+	{
+		std::string m_Base;
+		std::string m_Map;
+		std::string m_NetVersion;
+		SHA256_DIGEST m_MapSha256{};
+		unsigned m_MapCrc = 0;
+		bool m_Sixup = false;
+		std::unique_ptr<CDemoRecorder> m_pRecorder;
+		std::deque<CReplaySegment> m_Segments;
+	};
+
 	IStorage *m_pStorage;
 	IHttp *m_pHttp;
 	CSnapshotDelta *m_pSnapshotDelta;
+	CSnapshotDelta *m_pSnapshotDeltaSixup;
 	std::string m_Folder;
 	std::string m_WebhookUrl;
+	std::string m_ReportsWebhookUrl;
 	int m_Port;
 	std::string m_ServerInstance;
 	uint64_t m_NextId = 0;
@@ -97,6 +137,9 @@ class CRunDemoRecorder
 	std::array<std::atomic<uint64_t>, MAX_CLIENTS> m_aCancelled{};
 	std::array<std::atomic<bool>, MAX_CLIENTS> m_aOverflow{};
 	std::array<CRun, MAX_CLIENTS> m_aRuns;
+	std::array<bool, MAX_CLIENTS> m_aReplayActive{};
+	std::array<CReplay, MAX_CLIENTS> m_aReplays;
+	std::atomic<int> m_ReplaySeconds{0};
 
 	// One game-thread producer and one writer-thread consumer. No lock or wait
 	// is taken by the game thread, including on overflow.
@@ -113,6 +156,7 @@ class CRunDemoRecorder
 	std::condition_variable m_UploadCondition;
 	std::deque<CUpload> m_UploadQueue;
 	bool m_UploadStopping = false;
+	bool m_ReportQueued = false;
 	std::thread m_Uploader;
 
 	bool TryQueue(CEvent &&Event);
@@ -126,13 +170,22 @@ class CRunDemoRecorder
 	// anything already on disk. Count is how many parts the name has to cover.
 	std::string UniqueBase(const CRun &Run, const CEvent &Event, const char *pTimeSuffix, size_t Count) const;
 	void CloseRun(CRun &Run, bool KeepFiles);
+	void HandleReplay(const CEvent &Event);
+	void HandleReplayClip(const CEvent &Event, CReplay &Replay);
+	bool StartReplaySegment(CReplay &Replay);
+	void StopReplaySegment(CReplay &Replay);
+	void ResetReplay(CReplay &Replay);
+	void RemoveReplayFile(const std::string &File) const;
 	bool StartPart(CRun &Run);
 	void CheckRollover(int ClientId, CRun &Run);
 	void QueueUpload(CUpload Upload) NO_THREAD_SAFETY_ANALYSIS;
 	bool Upload(const CUpload &Upload);
+	bool UploadReport(const std::string &Base, const std::string &Payload);
+	// Returns the HTTP status, 0 if there was no response.
+	int Post(const std::string &WebhookUrl, const std::string &Base, const std::string &Payload, const std::vector<std::string> &vFiles);
 
 public:
-	CRunDemoRecorder(IStorage *pStorage, IHttp *pHttp, CSnapshotDelta *pSnapshotDelta, const char *pFolder, const char *pWebhookUrl, int Port, const char *pServerInstance);
+	CRunDemoRecorder(IStorage *pStorage, IHttp *pHttp, CSnapshotDelta *pSnapshotDelta, CSnapshotDelta *pSnapshotDeltaSixup, const char *pFolder, const char *pWebhookUrl, const char *pReportsWebhookUrl, int Port, const char *pServerInstance);
 	~CRunDemoRecorder();
 	CRunDemoRecorder(const CRunDemoRecorder &) = delete;
 	CRunDemoRecorder &operator=(const CRunDemoRecorder &) = delete;
@@ -147,6 +200,18 @@ public:
 	void Abort(int ClientId);
 	bool IsRecording(int ClientId);
 	void AbortAll();
+
+	bool HasRecordsWebhook() const { return !m_WebhookUrl.empty(); }
+	const char *ReportsWebhookUrl() const { return m_ReportsWebhookUrl.c_str(); }
+	void SetReplayLength(int Seconds) { m_ReplaySeconds.store(Seconds, std::memory_order_relaxed); }
+	void StartReplay(int ClientId, const char *pNetVersion, const char *pMap, const SHA256_DIGEST &MapSha256, unsigned MapCrc, bool Sixup);
+	void StopReplay(int ClientId);
+	bool IsReplayActive(int ClientId) const { return m_aReplayActive[ClientId]; }
+	// Send the last seconds of the rolling recording to the records channel, 0 for all of it.
+	// A negative time means that the player is not racing.
+	bool UploadReplay(int ClientId, int Seconds, float Time, const char *pPlayer, const char *pAccountUsername, const char *pRequestedBy);
+	// Send a report with the replay attached, or without it if that fails.
+	bool SendReport(int ClientId, int Seconds, const char *pPlayer, std::string Payload);
 };
 
 #endif

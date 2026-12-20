@@ -546,7 +546,13 @@ public:
 	// rate limited per client. Reset when a run starts, so every run allows one.
 	static constexpr int RUN_DEMO_UPLOAD_COOLDOWN_SECONDS = 15;
 	int m_aLastRunDemoUploadTick[MAX_CLIENTS] = {};
-	bool UploadRunDemo(int ClientId, float Time, const char *pAccountUsername, const char *pRequestedBy) override;
+	const char *UploadDemo(int ClientId, int Seconds, float Time, const char *pAccountUsername, const char *pRequestedBy) override;
+	void SendReport(int AgainstId, const char *pMessage) override;
+	int m_aLastReportDemoTick[MAX_CLIENTS] = {};
+	// The recorder also exists without a records webhook to keep replays for reports
+	bool RecordsRuns() const;
+	void StartReplay(int ClientId);
+	void StopReplay(int ClientId);
 	void StopDemos() override;
 
 	int Run();

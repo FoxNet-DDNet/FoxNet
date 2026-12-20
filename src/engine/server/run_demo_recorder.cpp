@@ -2,6 +2,7 @@
 
 #include "webhook_format.h"
 
+#include <base/bytes.h>
 #include <base/log.h>
 #include <base/str.h>
 #include <base/time.h>
@@ -101,12 +102,14 @@ namespace
 	}
 } // namespace
 
-CRunDemoRecorder::CRunDemoRecorder(IStorage *pStorage, IHttp *pHttp, CSnapshotDelta *pSnapshotDelta, const char *pFolder, const char *pWebhookUrl, int Port, const char *pServerInstance) :
+CRunDemoRecorder::CRunDemoRecorder(IStorage *pStorage, IHttp *pHttp, CSnapshotDelta *pSnapshotDelta, CSnapshotDelta *pSnapshotDeltaSixup, const char *pFolder, const char *pWebhookUrl, const char *pReportsWebhookUrl, int Port, const char *pServerInstance) :
 	m_pStorage(pStorage),
 	m_pHttp(pHttp),
 	m_pSnapshotDelta(pSnapshotDelta),
+	m_pSnapshotDeltaSixup(pSnapshotDeltaSixup),
 	m_Folder(pFolder),
 	m_WebhookUrl(pWebhookUrl),
+	m_ReportsWebhookUrl(pReportsWebhookUrl),
 	m_Port(Port),
 	m_ServerInstance(pServerInstance ? pServerInstance : "")
 {
@@ -185,22 +188,24 @@ bool CRunDemoRecorder::IsRecording(int ClientId)
 
 void CRunDemoRecorder::Snapshot(int ClientId, int Tick, const void *pData, int Size)
 {
-	if(!IsRecording(ClientId))
+	const bool Recording = IsRecording(ClientId);
+	if(!Recording && !m_aReplayActive[ClientId])
 		return;
-	CEvent Event{EEventType::SNAPSHOT, ClientId, m_aGeneration[ClientId]};
+	CEvent Event{EEventType::SNAPSHOT, ClientId, Recording ? m_aGeneration[ClientId] : 0};
 	Event.m_Tick = Tick;
 	Event.m_Data.assign(static_cast<const unsigned char *>(pData), static_cast<const unsigned char *>(pData) + Size);
-	if(!TryQueue(std::move(Event)))
+	if(!TryQueue(std::move(Event)) && Recording)
 		Cancel(ClientId);
 }
 
 void CRunDemoRecorder::Message(int ClientId, const void *pData, int Size)
 {
-	if(!IsRecording(ClientId))
+	const bool Recording = IsRecording(ClientId);
+	if(!Recording && !m_aReplayActive[ClientId])
 		return;
-	CEvent Event{EEventType::MESSAGE, ClientId, m_aGeneration[ClientId]};
+	CEvent Event{EEventType::MESSAGE, ClientId, Recording ? m_aGeneration[ClientId] : 0};
 	Event.m_Data.assign(static_cast<const unsigned char *>(pData), static_cast<const unsigned char *>(pData) + Size);
-	if(!TryQueue(std::move(Event)))
+	if(!TryQueue(std::move(Event)) && Recording)
 		Cancel(ClientId);
 }
 
@@ -250,6 +255,274 @@ void CRunDemoRecorder::AbortAll()
 {
 	for(int i = 0; i < MAX_CLIENTS; ++i)
 		Abort(i);
+}
+
+void CRunDemoRecorder::StartReplay(int ClientId, const char *pNetVersion, const char *pMap, const SHA256_DIGEST &MapSha256, unsigned MapCrc, bool Sixup)
+{
+	CEvent Event{EEventType::REPLAY_START, ClientId, 0};
+	Event.m_NetVersion = pNetVersion;
+	Event.m_Map = pMap;
+	Event.m_MapSha256 = MapSha256;
+	Event.m_MapCrc = MapCrc;
+	Event.m_Sixup = Sixup;
+	m_aReplayActive[ClientId] = TryQueue(std::move(Event));
+}
+
+void CRunDemoRecorder::StopReplay(int ClientId)
+{
+	if(!m_aReplayActive[ClientId])
+		return;
+	m_aReplayActive[ClientId] = false;
+	// Starting the next replay clears the old files as well if this does not fit in the queue.
+	TryQueue(CEvent{EEventType::REPLAY_STOP, ClientId, 0});
+}
+
+bool CRunDemoRecorder::UploadReplay(int ClientId, int Seconds, float Time, const char *pPlayer, const char *pAccountUsername, const char *pRequestedBy)
+{
+	if(!m_aReplayActive[ClientId])
+		return false;
+	CEvent Event{EEventType::REPLAY_CLIP, ClientId, 0};
+	Event.m_Seconds = Seconds;
+	Event.m_Time = Time;
+	Event.m_Player = pPlayer ? pPlayer : "";
+	Event.m_AccountUsername = pAccountUsername ? pAccountUsername : "";
+	Event.m_RequestedBy = pRequestedBy ? pRequestedBy : "";
+	return TryQueue(std::move(Event));
+}
+
+bool CRunDemoRecorder::SendReport(int ClientId, int Seconds, const char *pPlayer, std::string Payload)
+{
+	if(!m_aReplayActive[ClientId])
+		return false;
+	CEvent Event{EEventType::REPLAY_CLIP, ClientId, 0};
+	Event.m_Seconds = Seconds;
+	Event.m_Time = -1.0f;
+	Event.m_Player = pPlayer;
+	Event.m_ReportPayload = std::move(Payload);
+	return TryQueue(std::move(Event));
+}
+
+void CRunDemoRecorder::RemoveReplayFile(const std::string &File) const
+{
+	std::error_code Error;
+	fs::remove(fs::path(m_Folder) / File, Error);
+}
+
+bool CRunDemoRecorder::StartReplaySegment(CReplay &Replay)
+{
+	CReplaySegment Segment;
+	Segment.m_File = "replay_" + Replay.m_Base + "_" + std::to_string(++m_NextId) + ".tmp.demo";
+	Replay.m_pRecorder = std::make_unique<CDemoRecorder>(Replay.m_Sixup ? m_pSnapshotDeltaSixup : m_pSnapshotDelta, true, false);
+	if(Replay.m_pRecorder->Start(m_pStorage, ("demos/runs/" + Segment.m_File).c_str(), Replay.m_NetVersion.c_str(), Replay.m_Map.c_str(), Replay.m_MapSha256, Replay.m_MapCrc, "server", 0, nullptr, nullptr, nullptr, nullptr) != 0)
+	{
+		Replay.m_pRecorder.reset();
+		return false;
+	}
+	Segment.m_HeaderSize = Replay.m_pRecorder->FileSize();
+	Replay.m_Segments.push_back(std::move(Segment));
+	return true;
+}
+
+void CRunDemoRecorder::StopReplaySegment(CReplay &Replay)
+{
+	if(!Replay.m_pRecorder)
+		return;
+	Replay.m_Segments.back().m_Size = Replay.m_pRecorder->FileSize();
+	Replay.m_pRecorder->Stop(IDemoRecorder::EStopMode::KEEP_FILE);
+	Replay.m_pRecorder.reset();
+}
+
+void CRunDemoRecorder::ResetReplay(CReplay &Replay)
+{
+	StopReplaySegment(Replay);
+	for(const CReplaySegment &Segment : Replay.m_Segments)
+		RemoveReplayFile(Segment.m_File);
+	Replay.m_Segments.clear();
+}
+
+void CRunDemoRecorder::HandleReplay(const CEvent &Event)
+{
+	CReplay &Replay = m_aReplays[Event.m_ClientId];
+	if(Event.m_Type == EEventType::REPLAY_START)
+	{
+		ResetReplay(Replay);
+		Replay.m_Base = std::to_string(m_Port) + "_" + std::to_string(Event.m_ClientId);
+		Replay.m_Map = Event.m_Map;
+		Replay.m_NetVersion = Event.m_NetVersion;
+		Replay.m_MapSha256 = Event.m_MapSha256;
+		Replay.m_MapCrc = Event.m_MapCrc;
+		Replay.m_Sixup = Event.m_Sixup;
+		if(!StartReplaySegment(Replay))
+			log_error("run_demo", "could not start replay recording for client %d", Event.m_ClientId);
+		return;
+	}
+	if(Event.m_Type == EEventType::REPLAY_STOP)
+	{
+		ResetReplay(Replay);
+		return;
+	}
+	if(!Replay.m_pRecorder && Event.m_ReportPayload.empty())
+		return;
+	if(Event.m_Type == EEventType::REPLAY_CLIP)
+	{
+		HandleReplayClip(Event, Replay);
+	}
+	else if(Event.m_Type == EEventType::MESSAGE)
+	{
+		// Every segment has to begin with a keyframe
+		if(!Replay.m_Segments.back().m_vKeyFrames.empty())
+			Replay.m_pRecorder->RecordMessage(Event.m_Data.data(), static_cast<int>(Event.m_Data.size()));
+	}
+	else if(Event.m_Type == EEventType::SNAPSHOT)
+	{
+		const std::vector<CKeyFrame> &vKeyFrames = Replay.m_Segments.back().m_vKeyFrames;
+		if(!vKeyFrames.empty() && Event.m_Tick - vKeyFrames.front().m_Tick >= REPLAY_SEGMENT_SECONDS * SERVER_TICK_SPEED)
+		{
+			StopReplaySegment(Replay);
+			if(!StartReplaySegment(Replay))
+			{
+				log_error("run_demo", "could not continue replay recording for client %d", Event.m_ClientId);
+				return;
+			}
+		}
+		CReplaySegment &Segment = Replay.m_Segments.back();
+		const int64_t Offset = Replay.m_pRecorder->FileSize();
+		Replay.m_pRecorder->RecordSnapshot(Event.m_Tick, Event.m_Data.data(), static_cast<int>(Event.m_Data.size()));
+		if(Replay.m_pRecorder->LastKeyFrame() == Event.m_Tick)
+			Segment.m_vKeyFrames.push_back({Event.m_Tick, Offset});
+		Segment.m_LastTick = Event.m_Tick;
+
+		const int OldestTick = Event.m_Tick - m_ReplaySeconds.load(std::memory_order_relaxed) * SERVER_TICK_SPEED;
+		while(Replay.m_Segments.size() > 1 && Replay.m_Segments.front().m_LastTick < OldestTick)
+		{
+			RemoveReplayFile(Replay.m_Segments.front().m_File);
+			Replay.m_Segments.pop_front();
+		}
+	}
+}
+
+void CRunDemoRecorder::HandleReplayClip(const CEvent &Event, CReplay &Replay)
+{
+	// Continue in a new segment so that everything recorded so far can be read
+	StopReplaySegment(Replay);
+
+	struct CPiece
+	{
+		const CReplaySegment *m_pSegment;
+		CKeyFrame m_Start;
+	};
+	std::deque<CPiece> Pieces;
+	int LastTick = -1;
+	int StartTick = 0;
+	int64_t TotalSize = 0;
+	// Newest first, so that the size limit cuts off the oldest data
+	for(auto It = Replay.m_Segments.rbegin(); It != Replay.m_Segments.rend(); ++It)
+	{
+		const std::vector<CKeyFrame> &vKeyFrames = It->m_vKeyFrames;
+		if(vKeyFrames.empty())
+			continue;
+		if(LastTick < 0)
+		{
+			LastTick = It->m_LastTick;
+			if(Event.m_Seconds > 0)
+				StartTick = LastTick - Event.m_Seconds * SERVER_TICK_SPEED;
+		}
+		if(It->m_LastTick < StartTick)
+			break;
+		size_t First = 0;
+		while(First + 1 < vKeyFrames.size() && vKeyFrames[First + 1].m_Tick <= StartTick)
+			++First;
+		while(First < vKeyFrames.size() && It->m_HeaderSize + TotalSize + It->m_Size - vKeyFrames[First].m_Offset > REPLAY_SIZE_LIMIT)
+			++First;
+		if(First == vKeyFrames.size())
+			break;
+		Pieces.push_front({&*It, vKeyFrames[First]});
+		TotalSize += It->m_Size - vKeyFrames[First].m_Offset;
+		if(First > 0)
+			break;
+	}
+
+	const bool Report = !Event.m_ReportPayload.empty();
+	bool Written = !Pieces.empty();
+	const int Length = Written ? (LastTick - Pieces.front().m_Start.m_Tick) / SERVER_TICK_SPEED : 0;
+	CRun Run;
+	Run.m_Base = Replay.m_Segments.empty() ? Replay.m_Base : Replay.m_Segments.back().m_File;
+	Run.m_Map = Replay.m_Map;
+	const std::string FinalBase = UniqueBase(Run, Event, ("last" + std::to_string(Length) + "s").c_str(), 1);
+	if(Written)
+	{
+		const CPiece &FirstPiece = Pieces.front();
+		std::ofstream Out(fs::path(m_Folder) / (FinalBase + "_part01-of01.demo"), std::ios::binary);
+		std::vector<char> vBuffer;
+		for(const CPiece &Piece : Pieces)
+		{
+			std::ifstream In(fs::path(m_Folder) / Piece.m_pSegment->m_File, std::ios::binary);
+			if(&Piece == &FirstPiece)
+			{
+				vBuffer.resize(Piece.m_pSegment->m_HeaderSize);
+				In.read(vBuffer.data(), vBuffer.size());
+				unsigned char aLength[sizeof(int32_t)];
+				uint_to_bytes_be(aLength, Length);
+				std::copy(std::begin(aLength), std::end(aLength), vBuffer.begin() + offsetof(CDemoHeader, m_aLength));
+				Out.write(vBuffer.data(), vBuffer.size());
+			}
+			vBuffer.resize(Piece.m_pSegment->m_Size - Piece.m_Start.m_Offset);
+			In.seekg(Piece.m_Start.m_Offset);
+			In.read(vBuffer.data(), vBuffer.size());
+			Out.write(vBuffer.data(), vBuffer.size());
+			Written &= In.good();
+		}
+		Out.close();
+		Written &= Out.good();
+		if(!Written)
+		{
+			log_error("run_demo", "could not write replay %s", FinalBase.c_str());
+			RemoveReplayFile(FinalBase + "_part01-of01.demo");
+		}
+	}
+	else
+		log_error("run_demo", "could not save a replay of client %d: nothing recorded yet", Event.m_ClientId);
+
+	if(Written || Report)
+	{
+		char aDisplayTime[32];
+		char aFilenameTime[32];
+		FormatRaceTime(Event.m_Time, aDisplayTime, aFilenameTime);
+		const fs::path MetaPath = fs::path(m_Folder) / (FinalBase + ".txt");
+		const fs::path TempMetaPath = fs::path(m_Folder) / (FinalBase + ".txt.tmp");
+		bool MetaWritten = false;
+		{
+			std::ofstream Meta(TempMetaPath, std::ios::binary);
+			if(Report)
+			{
+				Meta << "FOXNET_RUN_DEMO_REPORT_V1\n" << Event.m_ReportPayload;
+			}
+			else
+			{
+				Meta << "FOXNET_RUN_DEMO_REPLAY_V1\n1\n0\n";
+				Meta << "Player: " << SafeDiscordName(Event.m_Player.c_str()) << " (" << Event.m_ClientId;
+				if(!Event.m_AccountUsername.empty())
+					Meta << ", acc: " << SafeDiscordName(Event.m_AccountUsername.c_str());
+				Meta << ")\nMap: " << SafeDiscordName(Replay.m_Map.c_str())
+				     << "\nLength: last " << Length << " seconds"
+				     << "\nRace time: " << (Event.m_Time < 0.0f ? "not racing" : aDisplayTime)
+				     << "\nRequested by: " << SafeDiscordName(Event.m_RequestedBy.c_str());
+			}
+			Meta.flush();
+			MetaWritten = Meta.good();
+		}
+		std::error_code Error;
+		if(MetaWritten)
+			fs::rename(TempMetaPath, MetaPath, Error);
+		const bool MetaSaved = MetaWritten && !Error;
+		if(!MetaSaved)
+			log_error("run_demo", "could not save metadata for %s: %s", FinalBase.c_str(), MetaWritten ? Error.message().c_str() : "write failed");
+		if(MetaSaved || Report)
+			QueueUpload({FinalBase, nullptr, Event.m_ReportPayload});
+	}
+
+	if(!StartReplaySegment(Replay))
+		log_error("run_demo", "could not continue replay recording for client %d", Event.m_ClientId);
 }
 
 void CRunDemoRecorder::CloseRun(CRun &Run, bool KeepFiles)
@@ -304,6 +577,9 @@ void CRunDemoRecorder::CheckRollover(int ClientId, CRun &Run)
 
 void CRunDemoRecorder::HandleEvent(const CEvent &Event)
 {
+	HandleReplay(Event);
+	if(Event.m_Generation == 0) // not part of a run
+		return;
 	CRun &Run = m_aRuns[Event.m_ClientId];
 	if(Event.m_Generation <= m_aCancelled[Event.m_ClientId].load(std::memory_order_acquire))
 	{
@@ -520,6 +796,17 @@ void CRunDemoRecorder::WriterLoop()
 	fs::create_directories(m_Folder, Error);
 	if(Error)
 		log_error("run_demo", "could not create demo directory: %s", Error.message().c_str());
+	// Remove replay segments left behind by a crash, other servers can share the folder
+	const std::string ReplayPrefix = "replay_" + std::to_string(m_Port) + "_";
+	std::vector<std::string> vStaleFiles;
+	for(fs::directory_iterator It(m_Folder, Error), End; !Error && It != End; It.increment(Error))
+	{
+		const std::string File = It->path().filename().string();
+		if(str_startswith(File.c_str(), ReplayPrefix.c_str()))
+			vStaleFiles.push_back(File);
+	}
+	for(const std::string &File : vStaleFiles)
+		RemoveReplayFile(File);
 	while(true)
 	{
 		m_Events.Wait();
@@ -547,19 +834,99 @@ void CRunDemoRecorder::WriterLoop()
 	for(CRun &Run : m_aRuns)
 		if(Run.m_Generation)
 			CloseRun(Run, true);
+	for(CReplay &Replay : m_aReplays)
+		ResetReplay(Replay);
 }
 
 void CRunDemoRecorder::QueueUpload(CUpload Upload)
 {
 	{
 		std::lock_guard Lock(m_UploadMutex);
-		m_UploadQueue.push_back(std::move(Upload));
+		if(Upload.m_ReportPayload.empty())
+		{
+			m_UploadQueue.push_back(std::move(Upload));
+		}
+		else
+		{
+			// Reports don't wait for run demos
+			const auto Pos = std::find_if(m_UploadQueue.begin(), m_UploadQueue.end(), [](const CUpload &Queued) { return Queued.m_ReportPayload.empty(); });
+			m_UploadQueue.insert(Pos, std::move(Upload));
+			m_ReportQueued = true;
+		}
 	}
 	m_UploadCondition.notify_one();
 }
 
+int CRunDemoRecorder::Post(const std::string &WebhookUrl, const std::string &Base, const std::string &Payload, const std::vector<std::string> &vFiles)
+{
+	const std::string Boundary = "FoxNetRunDemo" + ShortRunId(Base);
+	std::string Body;
+	Body += "--" + Boundary + "\r\nContent-Disposition: form-data; name=\"payload_json\"\r\nContent-Type: application/json\r\n\r\n";
+	Body += Payload + "\r\n";
+	for(size_t i = 0; i < vFiles.size(); ++i)
+	{
+		Body += "--" + Boundary + "\r\nContent-Disposition: form-data; name=\"files[" + std::to_string(i) + "]\"; filename=\"" + vFiles[i] + "\"\r\nContent-Type: application/octet-stream\r\n\r\n";
+		const fs::path Path = fs::path(m_Folder) / vFiles[i];
+		std::error_code Error;
+		const uintmax_t Size = fs::file_size(Path, Error);
+		std::ifstream File(Path, std::ios::binary);
+		if(Error || !File)
+			return 0;
+		const size_t Start = Body.size();
+		Body.resize(Start + static_cast<size_t>(Size));
+		File.read(Body.data() + Start, static_cast<std::streamsize>(Size));
+		if(!File)
+			return 0;
+		Body += "\r\n";
+	}
+	Body += "--" + Boundary + "--\r\n";
+	const std::string Url = WebhookUrl + (WebhookUrl.find('?') == std::string::npos ? "?wait=true" : "&wait=true");
+	std::shared_ptr<IHttpRequest> pRequest = CreateHttpRequest(Url.c_str());
+	pRequest->Post(reinterpret_cast<const unsigned char *>(Body.data()), Body.size());
+	pRequest->HeaderString("Content-Type", ("multipart/form-data; boundary=" + Boundary).c_str());
+	pRequest->Timeout(CTimeout{10000, 90000, 0, 0});
+	pRequest->MaxResponseSize(65536);
+	pRequest->FailOnErrorStatus(false);
+	m_pHttp->Run(pRequest);
+	pRequest->Wait();
+	const EHttpState State = pRequest->State();
+	const int Status = State == EHttpState::DONE ? pRequest->StatusCode() : 0;
+	if(Status != 200)
+		log_error("run_demo", "upload failed for %s: state=%d http=%d", Base.c_str(), static_cast<int>(State), Status);
+	return Status;
+}
+
+bool CRunDemoRecorder::UploadReport(const std::string &Base, const std::string &Payload)
+{
+	if(m_ReportsWebhookUrl.empty())
+		return true; // Keep the files until the webhook is configured again.
+	const std::string Demo = Base + "_part01-of01.demo";
+	std::error_code Error;
+	int Status = 0;
+	if(fs::exists(fs::path(m_Folder) / Demo, Error))
+	{
+		Status = Post(m_ReportsWebhookUrl, Base, Payload, {Demo});
+		if(Status == 429)
+			return false;
+	}
+	if(Status != 200)
+	{
+		// The report matters more than its demo
+		Status = Post(m_ReportsWebhookUrl, Base, Payload, {});
+		if(Status == 0 || Status == 429 || Status >= 500)
+			return false;
+	}
+	if(Status == 200)
+		log_info("run_demo", "sent report %s", Base.c_str());
+	RemoveReplayFile(Demo);
+	RemoveReplayFile(Base + ".txt");
+	return true;
+}
+
 bool CRunDemoRecorder::Upload(const CUpload &Upload)
 {
+	if(!Upload.m_ReportPayload.empty())
+		return UploadReport(Upload.m_Base, Upload.m_ReportPayload);
 	const fs::path MetaPath = fs::path(m_Folder) / (Upload.m_Base + ".txt");
 	std::error_code Error;
 	if(!fs::exists(MetaPath, Error))
@@ -568,6 +935,7 @@ bool CRunDemoRecorder::Upload(const CUpload &Upload)
 	if(!Meta)
 		return false;
 	std::string Content((std::istreambuf_iterator<char>(Meta)), std::istreambuf_iterator<char>());
+	Meta.close(); // Windows cannot remove open files
 	int PartCount = 1;
 	bool RankUnchanged = false;
 	bool Grouped = false;
@@ -577,7 +945,12 @@ bool CRunDemoRecorder::Upload(const CUpload &Upload)
 	const bool TeamSaved = Magic == "FOXNET_RUN_DEMO_SAVE_V1";
 	// A mid-run copy requested by an admin: there is no finish, so no rank to wait for.
 	const bool InProgress = Magic == "FOXNET_RUN_DEMO_PROGRESS_V1";
-	const bool NoRank = TeamSaved || InProgress;
+	const bool Replay = Magic == "FOXNET_RUN_DEMO_REPLAY_V1";
+	if(Magic == "FOXNET_RUN_DEMO_REPORT_V1")
+		return UploadReport(Upload.m_Base, Content.substr(Magic.size() + 1));
+	const bool NoRank = TeamSaved || InProgress || Replay;
+	if(m_WebhookUrl.empty())
+		return true; // Keep the files until the webhook is configured again.
 	if(Magic == "FOXNET_RUN_DEMO_V2" || NoRank)
 	{
 		Grouped = true;
@@ -603,7 +976,6 @@ bool CRunDemoRecorder::Upload(const CUpload &Upload)
 	while(true)
 	{
 		std::vector<fs::path> vFiles;
-		std::vector<uintmax_t> vSizes;
 		std::vector<int> vPartNumbers;
 		uintmax_t TotalSize = 0;
 		bool MoreParts = false;
@@ -630,7 +1002,6 @@ bool CRunDemoRecorder::Upload(const CUpload &Upload)
 			}
 			TotalSize += Size;
 			vFiles.push_back(DemoPath);
-			vSizes.push_back(Size);
 			vPartNumbers.push_back(i);
 		}
 		if(vFiles.empty())
@@ -654,6 +1025,9 @@ bool CRunDemoRecorder::Upload(const CUpload &Upload)
 			for(size_t Pos = 0; (Pos = Message.find(OldLabel, Pos)) != std::string::npos; Pos += str_length(pLabel) + 1)
 				Message.replace(Pos, OldLabel.size(), std::string(pLabel) + ":");
 		}
+		const char *pStatus = TeamSaved ? "**Saved with /save (not finished)**\n" : InProgress ? "**Run in progress (not finished)**\n" : Replay ? "**Replay**\n" : "**Map finished**\n";
+		const int Color = TeamSaved ? 0xFEE75C : InProgress || Replay ? 0x5865F2 : 0x57F287;
+		Message.insert(0, pStatus);
 		if(Grouped)
 		{
 			Message += "\nDemos: ";
@@ -666,41 +1040,12 @@ bool CRunDemoRecorder::Upload(const CUpload &Upload)
 		}
 		const std::string ServerTitle = "server: " + std::to_string(m_Port) + (m_ServerInstance.empty() ? "" : " | " + WebhookFormat::EscapeText(m_ServerInstance.c_str()));
 		const std::string Payload = "{\"username\":\"Records\",\"embeds\":[{\"title\":\"" + JsonEscape(ServerTitle) +
-			"\",\"description\":\"" + JsonEscape(Message) + "\",\"color\":5763719}],\"allowed_mentions\":{\"parse\":[]}}";
-		const std::string Boundary = "FoxNetRunDemo" + ShortRunId(Upload.m_Base);
-		std::string Body;
-		Body.reserve(static_cast<size_t>(TotalSize) + 4096);
-		Body += "--" + Boundary + "\r\nContent-Disposition: form-data; name=\"payload_json\"\r\nContent-Type: application/json\r\n\r\n";
-		Body += Payload + "\r\n";
-		for(size_t i = 0; i < vFiles.size(); ++i)
-		{
-			Body += "--" + Boundary + "\r\nContent-Disposition: form-data; name=\"files[" + std::to_string(i) + "]\"; filename=\"" + vFiles[i].filename().string() + "\"\r\nContent-Type: application/octet-stream\r\n\r\n";
-			std::ifstream File(vFiles[i], std::ios::binary);
-			if(!File)
-				return false;
-			const size_t Start = Body.size();
-			Body.resize(Start + static_cast<size_t>(vSizes[i]));
-			File.read(Body.data() + Start, static_cast<std::streamsize>(vSizes[i]));
-			if(!File)
-				return false;
-			Body += "\r\n";
-		}
-		Body += "--" + Boundary + "--\r\n";
-		const std::string Url = m_WebhookUrl + (m_WebhookUrl.find('?') == std::string::npos ? "?wait=true" : "&wait=true");
-		std::shared_ptr<IHttpRequest> pRequest = CreateHttpRequest(Url.c_str());
-		pRequest->Post(reinterpret_cast<const unsigned char *>(Body.data()), Body.size());
-		pRequest->HeaderString("Content-Type", ("multipart/form-data; boundary=" + Boundary).c_str());
-		pRequest->Timeout(CTimeout{10000, 90000, 0, 0});
-		pRequest->MaxResponseSize(65536);
-		m_pHttp->Run(pRequest);
-		pRequest->Wait();
-		const EHttpState State = pRequest->State();
-		const int Status = State == EHttpState::DONE ? pRequest->StatusCode() : 0;
-		if(State != EHttpState::DONE || Status != 200)
-		{
-			log_error("run_demo", "upload failed for %s: state=%d http=%d", Upload.m_Base.c_str(), static_cast<int>(State), Status);
+					    "\",\"description\":\"" + JsonEscape(Message) + "\",\"color\":" + std::to_string(Color) + "}],\"allowed_mentions\":{\"parse\":[]}}";
+		std::vector<std::string> vNames;
+		for(const fs::path &Path : vFiles)
+			vNames.push_back(Path.filename().string());
+		if(Post(m_WebhookUrl, Upload.m_Base, Payload, vNames) != 200)
 			return false;
-		}
 		for(const fs::path &Path : vFiles)
 		{
 			fs::remove(Path, Error);
@@ -742,12 +1087,13 @@ void CRunDemoRecorder::UploadLoop()
 				break;
 			Upload = std::move(m_UploadQueue.front());
 			m_UploadQueue.pop_front();
+			m_ReportQueued = false;
 		}
 		if(!this->Upload(Upload))
 		{
 			std::unique_lock Lock(m_UploadMutex);
 			m_UploadQueue.push_back(std::move(Upload));
-			m_UploadCondition.wait_for(Lock, std::chrono::seconds(30), [this] { return m_UploadStopping; });
+			m_UploadCondition.wait_for(Lock, std::chrono::seconds(30), [this] { return m_UploadStopping || m_ReportQueued; });
 		}
 	}
 }

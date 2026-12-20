@@ -59,6 +59,7 @@ public:
 
 	bool IsRecording() const override { return m_File != nullptr; }
 	int64_t FileSize() const;
+	int LastKeyFrame() const { return m_LastKeyFrame; } // FoxNet
 	const char *CurrentFilename() const override { return m_aCurrentFilename; }
 
 	bool HasMarkers() const override { return m_NumTimelineMarkers > 0; }
