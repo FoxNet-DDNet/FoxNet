@@ -850,7 +850,7 @@ bool CScoreWorker::SaveTeamScore(IDbConnection *pSqlServer, const ISqlData *pGam
 			"SELECT l.Id, Name, Time "
 			"FROM (" // preselect teams with first name in team
 			"  SELECT ID "
-			"  FROM %s_teamrace "
+			"  FROM %s_teamrace_visible "
 			"  WHERE Map = ? AND Name = ? AND DDNet7 = %s"
 			") as l INNER JOIN %s_teamrace AS r ON l.Id = r.Id "
 			"ORDER BY l.Id, Name COLLATE %s",
