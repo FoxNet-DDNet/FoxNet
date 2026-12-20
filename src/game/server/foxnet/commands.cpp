@@ -1195,6 +1195,13 @@ void CGameContext::ConRestoreAllRecords(IConsole::IResult *pResult, void *pUserD
 	}
 }
 
+void CGameContext::ConListDeletedRecords(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameContext *pSelf = (CGameContext *)pUserData;
+	const int Page = pResult->NumArguments() > 1 ? pResult->GetInteger(1) : 1;
+	pSelf->Score()->ListDeletedRecords(pResult->GetString(0), Page);
+}
+
 void CGameContext::ConDropWeapon(IConsole::IResult *pResult, void *pUserData)
 {
 	CGameContext *pSelf = (CGameContext *)pUserData;
@@ -2140,6 +2147,7 @@ void CGameContext::RegisterFoxNetCommands()
 	Console()->Register("record_restore", "s[name] ?r[mapname]", CFGFLAG_SERVER, ConRestoreRecord, this, "Restore archived records for a name on the given map");
 	Console()->Register("record_restore_time", "s[name] s[time] ?r[mapname]", CFGFLAG_SERVER, ConRestoreRecordWithTime, this, "Restore archived records for a name with the given time");
 	Console()->Register("record_restore_all", "r[name]", CFGFLAG_SERVER, ConRestoreAllRecords, this, "Restore all archived records for a name");
+	Console()->Register("record_list_deleted", "s[name] ?i[page]", CFGFLAG_SERVER, ConListDeletedRecords, this, "List archived records for a name, 20 per page");
 
 	// Casino/Multi-Map related
 	Console()->Register("bet", "r[amount]", CFGFLAG_CHAT, ConSetBet, this, "set your wager in a gambling zone");

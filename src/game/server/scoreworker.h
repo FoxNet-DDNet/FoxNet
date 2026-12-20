@@ -330,6 +330,20 @@ struct CSqlMapCacheRequest : ISqlData
 	CGameContext *m_pGameServer;
 };
 
+struct CScoreDeletedRecordsResult : ISqlResult
+{
+	std::vector<std::string> m_vLines;
+};
+
+struct CSqlDeletedRecordsRequest : ISqlData
+{
+	CSqlDeletedRecordsRequest(std::shared_ptr<CScoreDeletedRecordsResult> pResult) :
+		ISqlData(std::move(pResult)) {}
+
+	char m_aName[MAX_MAP_LENGTH];
+	int m_Page;
+};
+
 struct CSqlNewMapEntry : ISqlData
 {
 	CSqlNewMapEntry(std::shared_ptr<CScorePlayerResult> pResult) :
@@ -400,6 +414,7 @@ struct CScoreWorker
 	static bool RestorePlayerMapRecords(IDbConnection *pSqlServer, const ISqlData *pGameData, Write w, char *pError, int ErrorSize);
 	static bool RestorePlayerRecordWithTime(IDbConnection *pSqlServer, const ISqlData *pGameData, Write w, char *pError, int ErrorSize);
 	static bool RestoreAllPlayerRecords(IDbConnection *pSqlServer, const ISqlData *pGameData, Write w, char *pError, int ErrorSize);
+	static bool ListDeletedRecords(IDbConnection *pSqlServer, const ISqlData *pGameData, char *pError, int ErrorSize);
 
 	static bool CacheMapInfo(IDbConnection *pSqlServer, const ISqlData *pGameData, Write w, char *pError, int ErrorSize);
 	// FoxNet>

@@ -84,6 +84,7 @@ public:
 	void RestorePlayerRecords(const char *pName, const char *pMap);
 	void RestorePlayerRecordWithTime(const char *pName, const char *pMap, int64_t TimeCentiseconds);
 	void RestoreAllPlayerRecords(const char *pName);
+	void ListDeletedRecords(const char *pName, int Page);
 	void CacheMapInfo();
 	// FoxNet>
 };

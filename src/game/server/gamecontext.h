@@ -72,6 +72,7 @@ class IEngine;
 class IStorage;
 struct CAntibotRoundData;
 struct CScoreRandomMapResult;
+struct CScoreDeletedRecordsResult; // FoxNet
 struct CScorePlayerResult;
 
 // <FoxNet
@@ -604,6 +605,7 @@ public:
 	// FoxNet>
 
 	std::shared_ptr<CScoreRandomMapResult> m_SqlRandomMapResult;
+	std::shared_ptr<CScoreDeletedRecordsResult> m_pDeletedRecordsResult; // FoxNet
 
 	// cached map info from database
 	std::shared_ptr<CScorePlayerResult> m_pLoadMapInfoResult;
@@ -1005,6 +1007,7 @@ private:
 	static void ConRestoreRecord(IConsole::IResult *pResult, void *pUserData);
 	static void ConRestoreRecordWithTime(IConsole::IResult *pResult, void *pUserData);
 	static void ConRestoreAllRecords(IConsole::IResult *pResult, void *pUserData);
+	static void ConListDeletedRecords(IConsole::IResult *pResult, void *pUserData);
 
 	static void ConDropWeapon(IConsole::IResult *pResult, void *pUserData);
 	static void ConGetWeapons(IConsole::IResult *pResult, void *pUserData);

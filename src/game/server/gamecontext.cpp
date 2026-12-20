@@ -1736,6 +1736,20 @@ void CGameContext::OnTick()
 		m_SqlRandomMapResult = nullptr;
 	}
 
+	// <FoxNet
+	if(m_pDeletedRecordsResult != nullptr && m_pDeletedRecordsResult->m_Completed)
+	{
+		if(m_pDeletedRecordsResult->m_Success)
+		{
+			for(const std::string &Line : m_pDeletedRecordsResult->m_vLines)
+				log_info("score", "%s", Line.c_str());
+		}
+		else
+			log_error("score", "Failed to load deleted records");
+		m_pDeletedRecordsResult = nullptr;
+	}
+	// FoxNet>
+
 	// check for map info result from database
 	if(m_pLoadMapInfoResult != nullptr && m_pLoadMapInfoResult->m_Completed)
 	{

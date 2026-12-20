@@ -6,6 +6,7 @@
 
 #include <base/dbg.h>
 #include <base/io.h>
+#include <base/log.h>
 #include <base/secure.h>
 #include <base/str.h>
 
@@ -574,6 +575,21 @@ void CScore::RestoreAllPlayerRecords(const char *pName)
 	auto Tmp = std::make_unique<CSqlPlayerRequest>(std::make_shared<CScorePlayerResult>());
 	str_copy(Tmp->m_aName, pName);
 	m_pPool->ExecuteWrite(CScoreWorker::RestoreAllPlayerRecords, std::move(Tmp), "restore all player records");
+}
+
+void CScore::ListDeletedRecords(const char *pName, int Page)
+{
+	if(GameServer()->m_pDeletedRecordsResult != nullptr)
+	{
+		log_info("score", "Already loading deleted records, try again in a moment");
+		return;
+	}
+	auto pResult = std::make_shared<CScoreDeletedRecordsResult>();
+	GameServer()->m_pDeletedRecordsResult = pResult;
+	auto Tmp = std::make_unique<CSqlDeletedRecordsRequest>(pResult);
+	str_copy(Tmp->m_aName, pName);
+	Tmp->m_Page = Page;
+	m_pPool->Execute(CScoreWorker::ListDeletedRecords, std::move(Tmp), "list deleted records");
 }
 
 void CScore::CacheMapInfo()

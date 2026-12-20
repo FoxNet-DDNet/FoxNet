@@ -13,6 +13,7 @@
 
 #include <game/server/gamecontext.h>
 
+#include <algorithm>
 #include <cinttypes>
 #include <cmath>
 
@@ -2497,6 +2498,66 @@ bool CScoreWorker::RestoreAllPlayerRecords(IDbConnection *pSql, const ISqlData *
 {
 	const auto *pData = dynamic_cast<const CSqlPlayerRequest *>(pGameData);
 	return RestoreRaceRecords(pSql, pData->m_aName, nullptr, nullptr, pError, ErrorSize);
+}
+
+bool CScoreWorker::ListDeletedRecords(IDbConnection *pSql, const ISqlData *pGameData, char *pError, int ErrorSize)
+{
+	constexpr int RecordsPerPage = 20;
+	const auto *pData = dynamic_cast<const CSqlDeletedRecordsRequest *>(pGameData);
+	auto *pResult = dynamic_cast<CScoreDeletedRecordsResult *>(pGameData->m_pResult.get());
+	pResult->m_vLines.clear();
+
+	char aBuf[512];
+	str_format(aBuf, sizeof(aBuf), "SELECT COUNT(*) FROM %s_race_deleted WHERE Name = ?", pSql->GetPrefix());
+	if(!pSql->PrepareStatement(aBuf, pError, ErrorSize))
+		return false;
+	pSql->BindString(1, pData->m_aName);
+	bool End;
+	if(!pSql->Step(&End, pError, ErrorSize))
+		return false;
+	const int NumRecords = End ? 0 : pSql->GetInt(1);
+	if(NumRecords == 0)
+	{
+		str_format(aBuf, sizeof(aBuf), "No deleted records found for '%s'", pData->m_aName);
+		pResult->m_vLines.emplace_back(aBuf);
+		return true;
+	}
+
+	const int NumPages = (NumRecords - 1) / RecordsPerPage + 1;
+	const int Page = std::clamp(pData->m_Page, 1, NumPages);
+	str_format(aBuf, sizeof(aBuf),
+		"SELECT Map, Time, Timestamp, Server FROM %s_race_deleted WHERE Name = ? "
+		"ORDER BY Timestamp DESC, Map, Time, Server LIMIT ?, %d",
+		pSql->GetPrefix(), RecordsPerPage);
+	if(!pSql->PrepareStatement(aBuf, pError, ErrorSize))
+		return false;
+	pSql->BindString(1, pData->m_aName);
+	pSql->BindInt(2, (Page - 1) * RecordsPerPage);
+
+	str_format(aBuf, sizeof(aBuf), "Deleted records for '%s' (page %d/%d, %d total):", pData->m_aName, Page, NumPages, NumRecords);
+	pResult->m_vLines.emplace_back(aBuf);
+	int Index = (Page - 1) * RecordsPerPage;
+	while(true)
+	{
+		if(!pSql->Step(&End, pError, ErrorSize))
+			return false;
+		if(End)
+			return true;
+
+		char aMap[MAX_MAP_LENGTH];
+		pSql->GetString(1, aMap, sizeof(aMap));
+		const float Time = GetFloatOrDefault(pSql, 2);
+		char aTime[32];
+		str_time_float(Time, ETimeFormat::HOURS_CENTISECS, aTime, sizeof(aTime));
+		char aTimestamp[32];
+		pSql->GetString(3, aTimestamp, sizeof(aTimestamp));
+		char aServer[5] = "";
+		if(!pSql->IsNull(4))
+			pSql->GetString(4, aServer, sizeof(aServer));
+		// The time in seconds is what record_restore_time takes
+		str_format(aBuf, sizeof(aBuf), "%d. '%s' %s (%.2f) finished %s [%s]", ++Index, aMap, aTime, Time, aTimestamp, aServer);
+		pResult->m_vLines.emplace_back(aBuf);
+	}
 }
 
 bool CScoreWorker::CacheMapInfo(IDbConnection *pSqlServer, const ISqlData *pGameData, Write /*w*/, char *pError, int ErrorSize)
