@@ -5639,9 +5639,8 @@ const char *CGameContext::GameType()
 	dbg_assert(m_pController, "no controller");
 	dbg_assert(m_pController->m_pGameType, "no gametype");
 	static const char GameTypes[3][16] = {
-		"FoxNet Gores",
-		"FoxNet DDRace",
-		"FoxNetwork",
+		"Gores",
+		"H&S",
 	};
 	return GameTypes[g_Config.m_SvFoxNetType];
 }

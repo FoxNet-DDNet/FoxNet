@@ -15,7 +15,7 @@
 MACRO_CONFIG_INT(FoxExampleInt, fox_example_int, 2, 0, 100, CFGFLAG_SERVER, "Example integer config variable")
 MACRO_CONFIG_STR(FoxExampleStr, fox_example_str, 100, "FoxNet", CFGFLAG_SERVER, "Example string config variable")
 
-MACRO_CONFIG_INT(SvFoxNetType, sv_foxnet_type, 0, 0, 2, CFGFLAG_SERVER, "(Change Gametype Color) 0=Gores | 1=DDRace | 2=FoxNetwork")
+MACRO_CONFIG_INT(SvFoxNetType, sv_foxnet_type, 0, 0, 1, CFGFLAG_SERVER, "0=Gores | 1=Hide&Seek")
 
 MACRO_CONFIG_INT(SvRandomMapVoteOnStart, sv_random_map_vote_on_start, 0, 0, 1, CFGFLAG_SERVER, "Call a random map vote on server startup")
 MACRO_CONFIG_INT(SvJoinVoteKickDelay, sv_join_vote_kick_delay, 300, 0, 9999, CFGFLAG_SERVER, "Add a delay before recently joined players can call or participate in a kick/spec vote (in seconds, at least sv_join_vote_delay)")
