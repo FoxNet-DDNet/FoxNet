@@ -22,6 +22,7 @@
 #include <cmath>
 #include <cstring>
 #include <iterator>
+#include <limits>
 
 // Pixel grid the chain steps on. The client draws a door head as a 16x16 brick
 const constexpr float PixelSize = 14.0f;
@@ -83,6 +84,15 @@ const constexpr int BoardRegionCells = 64;
 const constexpr int BoardRegionTiles = BoardRegionCells * (int)PixelSize / 32 + 2;
 // Never laid over the owner, who is about this wide
 const constexpr float BoardOwnerMargin = 32.0f;
+
+// Other pets further off than this are ignored
+const constexpr float NearPetRange = 1000.0f;
+// How much worse a cell of another pet is than a solid one when looking for room
+const constexpr int TakenWeight = 8;
+// Cells it looks out from its spot for a free one to appear on
+const constexpr int AppearSearchCells = 12;
+// Longest it waits for other pets to leave its board before giving up on the game
+const constexpr float BoardWaitSeconds = 3.0f;
 
 // Roaming time before it picks an idle animation
 const constexpr float AnimAfterMinSeconds = 5.0f;
@@ -507,7 +517,7 @@ CPixelPet::CPixelPet(CGameWorld *pGameWorld, int Owner, vec2 Pos) :
 	std::sort(std::begin(m_aSnapIds), std::end(m_aSnapIds));
 
 	// Hidden until the owner has a character, then it flies in like after any respawn
-	Teleport(Pos);
+	Teleport(Pos, Pos);
 	m_Warp = EWarp::Gone;
 	RollAnimTimer();
 
@@ -565,6 +575,8 @@ void CPixelPet::Tick()
 			m_Warp = EWarp::Gone;
 	}
 
+	CollectNearPets(OwnerPos);
+
 	// Teleporting plays out over a few ticks, nothing else runs while it does
 	if(m_Warp != EWarp::None)
 	{
@@ -591,7 +603,12 @@ void CPixelPet::Tick()
 		m_ResizeTicks = random_float(ResizeMinSeconds, ResizeMaxSeconds) * Server()->TickSpeed();
 	}
 	if(m_Anim != EIdleAnim::None && m_Phase == EAnimPhase::Enter && distance(m_aSnap[0].m_GridPos, AreaCenter()) < PixelSize * 1.5f)
-		BeginAnim();
+	{
+		if(AreaClear())
+			BeginAnim();
+		else if(++m_AnimTicks > BoardWaitSeconds * Server()->TickSpeed())
+			StopAnim();
+	}
 
 	if(m_Anim != EIdleAnim::None && m_Phase != EAnimPhase::Enter)
 	{
@@ -606,14 +623,90 @@ void CPixelPet::Tick()
 	m_Pos = m_HeadPos;
 }
 
-// Points of an even grid over the box that aren't in a solid
+// Only pets the owner shares a team with, others may not even be visible
+void CPixelPet::CollectNearPets(const vec2 &OwnerPos)
+{
+	m_vNearCells.clear();
+	m_vNearAreas.clear();
+
+	const ivec2 Head = CellOf(m_aSnap[0].m_GridPos);
+	const int Team = GameServer()->GetDDRaceTeam(m_Owner);
+	for(CEntity *pEnt : GameWorld()->EntitiesOfType(CGameWorld::ENTTYPE_PIXEL_PET))
+	{
+		CPixelPet *pPet = static_cast<CPixelPet *>(pEnt);
+		if(pPet == this || pPet->m_MarkedForDestroy || pPet->m_Warp == EWarp::Explode || pPet->m_Warp == EWarp::Gone)
+			continue;
+		if(distance(pPet->m_Pos, m_HeadPos) > NearPetRange && distance(pPet->m_Pos, OwnerPos) > NearPetRange)
+			continue;
+		if(!pPet->GetCharacter() || pPet->GetPlayer()->m_Vanish || pPet->MultiMapIdx() != MultiMapIdx() || GameServer()->GetDDRaceTeam(pPet->m_Owner) != Team)
+			continue;
+
+		// Still flying in, keeps the cells it lands on free
+		if(pPet->m_Warp == EWarp::Appear)
+		{
+			for(int i = 0; i < NormalLength; i++)
+				m_vNearCells.push_back(CellOf(pPet->m_AppearSpot + pPet->m_AppearTail * (float)i));
+			continue;
+		}
+
+		for(int i = 0; i < pPet->m_Length; i++)
+			m_vNearCells.push_back(CellOf(pPet->m_aSnap[i].m_GridPos));
+
+		if(pPet->m_Anim != EIdleAnim::None && pPet->m_Anim != EIdleAnim::Swarm)
+		{
+			const ivec2 Local = Head - pPet->m_AreaMin;
+			const bool Inside = Local.x >= 0 && Local.x < pPet->m_AreaSize.x && Local.y >= 0 && Local.y < pPet->m_AreaSize.y;
+			m_vNearAreas.push_back({pPet->m_AreaMin, pPet->m_AreaSize, Inside});
+		}
+	}
+}
+
+// Whether another pet is in the way there
+bool CPixelPet::Taken(const vec2 &Pos) const
+{
+	const ivec2 Cell = CellOf(Pos);
+	for(const CNearArea &Area : m_vNearAreas)
+	{
+		const ivec2 Local = Cell - Area.m_Min;
+		if(!Area.m_Inside && Local.x >= 0 && Local.x < Area.m_Size.x && Local.y >= 0 && Local.y < Area.m_Size.y)
+			return true;
+	}
+	return std::find(m_vNearCells.begin(), m_vNearCells.end(), Cell) != m_vNearCells.end();
+}
+
+bool CPixelPet::InNearArea(const vec2 &Pos) const
+{
+	const ivec2 Cell = CellOf(Pos);
+	return std::any_of(m_vNearAreas.begin(), m_vNearAreas.end(), [&](const CNearArea &Area) {
+		const ivec2 Local = Cell - Area.m_Min;
+		return Local.x >= 0 && Local.x < Area.m_Size.x && Local.y >= 0 && Local.y < Area.m_Size.y;
+	});
+}
+
+bool CPixelPet::AreaOverlaps() const
+{
+	return std::any_of(m_vNearAreas.begin(), m_vNearAreas.end(), [&](const CNearArea &Area) {
+		return m_AreaMin.x < Area.m_Min.x + Area.m_Size.x && Area.m_Min.x < m_AreaMin.x + m_AreaSize.x &&
+		       m_AreaMin.y < Area.m_Min.y + Area.m_Size.y && Area.m_Min.y < m_AreaMin.y + m_AreaSize.y;
+	});
+}
+
+bool CPixelPet::AreaClear() const
+{
+	return std::none_of(m_vNearCells.begin(), m_vNearCells.end(), [&](const ivec2 &Cell) { return InArea(vec2(Cell.x, Cell.y) * PixelSize); });
+}
+
+// Points of an even grid over the box that aren't in a solid or another pet's board
 int CPixelPet::FreePoints(const vec2 &From, const vec2 &Size, int Cols, int Rows)
 {
 	int Free = 0;
 	for(int y = 0; y < Rows; y++)
 		for(int x = 0; x < Cols; x++)
-			if(!Collision()->CheckPoint(From + vec2(Size.x * x / (Cols - 1), Size.y * y / (Rows - 1))))
+		{
+			const vec2 Point = From + vec2(Size.x * x / (Cols - 1), Size.y * y / (Rows - 1));
+			if(!Collision()->CheckPoint(Point) && !InNearArea(Point))
 				Free++;
+		}
 	return Free;
 }
 
@@ -645,6 +738,17 @@ vec2 CPixelPet::ClearShift(const vec2 &OwnerPos, const vec2 &Min, const vec2 &Ma
 		for(int x = 0; x < Tiles.x; x++)
 			aSolid[y * Tiles.x + x] = Collision()->CheckPoint(vec2(TileLo.x + x, TileLo.y + y) * 32.0f + vec2(16.0f, 16.0f));
 
+	bool aTaken[BoardRegionCells * BoardRegionCells] = {};
+	auto Take = [&](const ivec2 &From, const ivec2 &To) {
+		for(int y = std::max(From.y, Lo.y); y < std::min(To.y, Hi.y); y++)
+			for(int x = std::max(From.x, Lo.x); x < std::min(To.x, Hi.x); x++)
+				aTaken[(y - Lo.y) * Region.x + x - Lo.x] = true;
+	};
+	for(const CNearArea &Area : m_vNearAreas)
+		Take(Area.m_Min, Area.m_Min + Area.m_Size);
+	for(const ivec2 &Cell : m_vNearCells)
+		Take(Cell, Cell + ivec2(1, 1));
+
 	// Solid cells above and left of each corner
 	const int Stride = Region.x + 1;
 	int aSum[(BoardRegionCells + 1) * (BoardRegionCells + 1)];
@@ -656,14 +760,14 @@ vec2 CPixelPet::ClearShift(const vec2 &OwnerPos, const vec2 &Min, const vec2 &Ma
 		const int Ty = TileOf(Lo.y + y) - TileLo.y;
 		for(int x = 0; x < Region.x; x++)
 		{
-			const bool Solid = aSolid[Ty * Tiles.x + TileOf(Lo.x + x) - TileLo.x];
+			const int Solid = aTaken[y * Region.x + x] ? TakenWeight : (int)aSolid[Ty * Tiles.x + TileOf(Lo.x + x) - TileLo.x];
 			aSum[(y + 1) * Stride + x + 1] = Solid + aSum[y * Stride + x + 1] + aSum[(y + 1) * Stride + x] - aSum[y * Stride + x];
 		}
 	}
 
 	const int Cells = Size.x * Size.y;
 	vec2 Best = vec2(0.0f, 0.0f);
-	int BestFree = -1;
+	int BestFree = std::numeric_limits<int>::min();
 	for(int Ring = 0; Ring <= Nudge; Ring++)
 	{
 		for(int Side = 0; Side < NUM_SIDES; Side++)
@@ -735,6 +839,8 @@ vec2 CPixelPet::PickWaypoint(const vec2 &OwnerPos)
 	for(int i = 0; i < WaypointTries; i++)
 	{
 		const vec2 Offset = vec2(random_float(-IdleBoxHalfWidth, IdleBoxHalfWidth), -random_float(IdleBoxBottom, IdleBoxTop));
+		if(InNearArea(OwnerPos + m_HomeShift + Offset))
+			continue;
 		const vec2 To = Offset - Rel;
 		const float Dist = length(To);
 
@@ -872,6 +978,10 @@ void CPixelPet::StartAnim(const vec2 &OwnerPos)
 	const vec2 Min = vec2(-m_AreaSize.x * PixelSize * 0.5f, -(AreaBottom + m_AreaSize.y * PixelSize));
 	const vec2 Max = vec2(-Min.x, -AreaBottom);
 	m_AreaMin = CellOf(OwnerPos + Min + ClearShift(OwnerPos, Min, Max, BoardNudgeCells));
+
+	// No room next to the other boards, tries again later
+	if(AreaOverlaps())
+		m_Anim = EIdleAnim::None;
 }
 
 // Arrived in the area, sets up the game
@@ -2347,13 +2457,13 @@ void CPixelPet::MoveHead(const vec2 &OwnerPos)
 	m_HeadPos += m_Vel;
 }
 
-// The tail is left out, it moves off this step anyway
+// Its own tail is left out, it moves off this step anyway
 bool CPixelPet::Occupied(const vec2 &Cell)
 {
 	for(int i = 0; i < m_Length - 1; i++)
 		if(SameCell(m_aSnap[i].m_GridPos, Cell))
 			return true;
-	return false;
+	return Taken(Cell);
 }
 
 // Breadth first search around the head, aiming at the goal. A body cell counts as free once the
@@ -2375,6 +2485,19 @@ int CPixelPet::PathStep(const vec2 &Cell, const vec2 (&aDir)[4], bool AreaOnly)
 	int aFreeAt[Width * Width] = {};
 	for(int i = Count - 1; i >= 0; i--)
 		aFreeAt[Index(ToLocal(m_aSnap[i].m_GridPos))] = Count - i;
+
+	// Other pets never count as free
+	const ivec2 HeadCell = CellOf(Cell);
+	auto Block = [&](const ivec2 &From, const ivec2 &To) {
+		for(int y = std::max(From.y - HeadCell.y, -Radius); y < std::min(To.y - HeadCell.y, Radius + 1); y++)
+			for(int x = std::max(From.x - HeadCell.x, -Radius); x < std::min(To.x - HeadCell.x, Radius + 1); x++)
+				aFreeAt[Index(ivec2(x, y))] = std::numeric_limits<int>::max();
+	};
+	for(const CNearArea &Area : m_vNearAreas)
+		if(!Area.m_Inside)
+			Block(Area.m_Min, Area.m_Min + Area.m_Size);
+	for(const ivec2 &Near : m_vNearCells)
+		Block(Near, Near + ivec2(1, 1));
 
 	ivec2 aStep[4];
 	for(int k = 0; k < 4; k++)
@@ -2492,15 +2615,32 @@ void CPixelPet::StepHead(float Slack)
 		auto Toward = [&](const vec2 &Dir) { return dot(Delta, Dir) / PixelSize >= Half; };
 
 		int Pick = -1;
-		for(int i = 0; i < 4 && Pick < 0; i++)
-			if(Toward(aTry[i]) && !Occupied(Cell + aTry[i]))
+		bool Blocked = false;
+		for(int i = 0; i < 4 && Pick < 0 && !Blocked; i++)
+		{
+			if(!Toward(aTry[i]))
+				continue;
+			Blocked = Taken(Cell + aTry[i]);
+			if(!Blocked && !Occupied(Cell + aTry[i]))
 				Pick = i;
+		}
 
-		// Around its own body, along the shortest way the search finds
+		// Around its own body or another pet, along the shortest way the search finds
 		bool Detour = false;
 		if(Pick < 0)
 		{
 			Pick = PathStep(Cell, aTry);
+
+			// Another pet is on the spot, waits next to it and heads somewhere else if it can
+			if(Pick < 0 && Blocked)
+			{
+				m_HeadPos = Cell;
+				m_Vel = vec2(0.0f, 0.0f);
+				m_StepBudget = 0.0f;
+				m_WaypointTick = 0;
+				m_SwarmAngle += m_SwarmSpin;
+				return;
+			}
 			for(int i = 0; i < 4 && Pick < 0; i++)
 				if(!Occupied(Cell + aTry[i]))
 					Pick = i;
@@ -2618,6 +2758,47 @@ void CPixelPet::TickExplode()
 	}
 }
 
+// Closest spot to where it hovers that has room for the whole body, trailing off to either side
+void CPixelPet::PickAppearSpot(const vec2 &OwnerPos)
+{
+	const vec2 Home = SnapToGrid(HoverTarget(OwnerPos));
+	m_AppearSpot = Home;
+	m_AppearTail = vec2(rand() % 2 ? PixelSize : -PixelSize, 0.0f);
+
+	auto Fits = [&](const vec2 &Spot, const vec2 &Tail, bool Shifted) {
+		for(int i = 0; i < NormalLength; i++)
+		{
+			const vec2 Pos = Spot + Tail * (float)i;
+			if(Taken(Pos) || InNearArea(Pos))
+				return false;
+			if(Shifted && (distance(Pos, OwnerPos) < AvoidRadius || Collision()->CheckPoint(Pos)))
+				return false;
+		}
+		return true;
+	};
+
+	for(int Ring = 0; Ring <= AppearSearchCells; Ring++)
+	{
+		for(int y = -Ring; y <= Ring; y++)
+		{
+			for(int x = -Ring; x <= Ring; x++)
+			{
+				if(std::max(std::abs(x), std::abs(y)) != Ring)
+					continue;
+				const vec2 Spot = Home + vec2(x, y) * PixelSize;
+				for(const vec2 &Tail : {m_AppearTail, -m_AppearTail})
+				{
+					if(!Fits(Spot, Tail, Ring > 0))
+						continue;
+					m_AppearSpot = Spot;
+					m_AppearTail = Tail;
+					return;
+				}
+			}
+		}
+	}
+}
+
 void CPixelPet::StartAppear(const vec2 &OwnerPos)
 {
 	m_Warp = EWarp::Appear;
@@ -2628,13 +2809,13 @@ void CPixelPet::StartAppear(const vec2 &OwnerPos)
 	m_HomeShift = vec2(0.0f, 0.0f);
 	UpdateHome(OwnerPos, true);
 
-	// The whole body comes back, trailing off to a random side
+	PickAppearSpot(OwnerPos);
+
+	// The whole body comes back
 	m_Length = NormalLength;
-	m_AppearTail = vec2(rand() % 2 ? PixelSize : -PixelSize, 0.0f);
-	const vec2 Spot = HoverTarget(OwnerPos);
 	for(int i = 0; i < m_Length; i++)
 	{
-		m_aSnap[i].m_AnimPos = Spot + direction(random_float(2.0f * pi)) * random_float(AppearRangeMin, AppearRangeMax);
+		m_aSnap[i].m_AnimPos = m_AppearSpot + direction(random_float(2.0f * pi)) * random_float(AppearRangeMin, AppearRangeMax);
 		m_aSnap[i].m_GridPos = SnapToGrid(m_aSnap[i].m_AnimPos);
 	}
 }
@@ -2649,10 +2830,9 @@ void CPixelPet::TickWarp(const vec2 &OwnerPos)
 		return;
 
 	// Each pixel flies to its place in the snake, keeping the spawn spot fixed while it rebuilds
-	const vec2 Head = SnapToGrid(HoverTarget(m_AppearOwnerPos));
 	for(int i = 0; i < m_Length; i++)
 	{
-		m_aSnap[i].m_AnimPos = mix(m_aSnap[i].m_AnimPos, Head + m_AppearTail * (float)i, AppearPull / (1.0f + i * AppearStagger));
+		m_aSnap[i].m_AnimPos = mix(m_aSnap[i].m_AnimPos, m_AppearSpot + m_AppearTail * (float)i, AppearPull / (1.0f + i * AppearStagger));
 		m_aSnap[i].m_GridPos = SnapToGrid(m_aSnap[i].m_AnimPos);
 	}
 
@@ -2661,12 +2841,12 @@ void CPixelPet::TickWarp(const vec2 &OwnerPos)
 	// In its snake form now, Teleport hands it back to roaming from there
 	if(++m_WarpTicks > AppearSeconds * Server()->TickSpeed())
 	{
-		Teleport(m_AppearOwnerPos, m_AppearTail);
+		Teleport(m_AppearOwnerPos, m_AppearSpot, m_AppearTail);
 		m_SpawnCatchup = true;
 	}
 }
 
-void CPixelPet::Teleport(const vec2 &OwnerPos, const vec2 &TailStep)
+void CPixelPet::Teleport(const vec2 &OwnerPos, const vec2 &Spot, const vec2 &TailStep)
 {
 	m_Warp = EWarp::None;
 	m_Anim = EIdleAnim::None;
@@ -2681,8 +2861,7 @@ void CPixelPet::Teleport(const vec2 &OwnerPos, const vec2 &TailStep)
 	m_HomeShift = vec2(0.0f, 0.0f);
 	UpdateHome(OwnerPos, true);
 
-	// Head on the hover spot. Stacked there without a tail step, the body unpacks itself as the head crawls off
-	const vec2 Spot = HoverTarget(OwnerPos);
+	// Head on the spot. Stacked there without a tail step, the body unpacks itself as the head crawls off
 	Place(SnapToGrid(Spot), TailStep);
 	m_HeadPos = Spot;
 	m_Pos = m_HeadPos;

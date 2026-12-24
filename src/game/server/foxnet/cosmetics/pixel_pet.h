@@ -9,6 +9,7 @@
 
 #include <iterator>
 #include <optional>
+#include <vector>
 
 class CPixelPet : public CEntityOwned
 {
@@ -74,6 +75,8 @@ private:
 	vec2 m_AppearTail = vec2(0.0f, 0.0f);
 	// Owner position captured when appearing starts, so the spawn animation itself stays in place
 	vec2 m_AppearOwnerPos = vec2(0.0f, 0.0f);
+	// Cell the head comes in on
+	vec2 m_AppearSpot = vec2(0.0f, 0.0f);
 	// Let it run back to the owner after spawning instead of triggering the distance recovery warp
 	bool m_SpawnCatchup = false;
 
@@ -227,6 +230,24 @@ private:
 	float m_StarSpin = 0.0f;
 	float m_StarDrift = 0.0f;
 
+	// Cells and game boards of the other pets close by, collected every tick
+	class CNearArea
+	{
+	public:
+		ivec2 m_Min;
+		ivec2 m_Size;
+		// Head is in there already, so it may walk out
+		bool m_Inside;
+	};
+	std::vector<ivec2> m_vNearCells;
+	std::vector<CNearArea> m_vNearAreas;
+	void CollectNearPets(const vec2 &OwnerPos);
+	bool Taken(const vec2 &Pos) const;
+	bool InNearArea(const vec2 &Pos) const;
+	bool AreaOverlaps() const;
+	bool AreaClear() const;
+	void PickAppearSpot(const vec2 &OwnerPos);
+
 	int FreePoints(const vec2 &From, const vec2 &Size, int Cols, int Rows);
 	vec2 ClearShift(const vec2 &OwnerPos, const vec2 &Min, const vec2 &Max, int Nudge);
 	void UpdateHome(const vec2 &OwnerPos, bool Now = false);
@@ -308,7 +329,7 @@ private:
 	void StartAppear(const vec2 &OwnerPos);
 	void TickWarp(const vec2 &OwnerPos);
 
-	void Teleport(const vec2 &OwnerPos, const vec2 &TailStep = vec2(0.0f, 0.0f));
+	void Teleport(const vec2 &OwnerPos, const vec2 &Spot, const vec2 &TailStep = vec2(0.0f, 0.0f));
 
 public:
 	CPixelPet(CGameWorld *pGameWorld, int Owner, vec2 Pos);
