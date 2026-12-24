@@ -42,6 +42,8 @@ class CDemoRecorder : public IDemoRecorder
 
 	void WriteTickMarker(int Tick, bool Keyframe);
 	bool Write(int Type, const void *pData, int Size);
+	// FoxNet: returns the size of the body, negative if it can not be encoded
+	static int EncodeChunk(int Type, const void *pData, int Size, unsigned char (&aHeader)[3], int &HeaderSize, char (&aBody)[64 * 1024]);
 
 public:
 	CDemoRecorder(CSnapshotDelta *pSnapshotDelta, bool NoMapData = false, bool LogActivity = true);
@@ -56,6 +58,8 @@ public:
 
 	void RecordSnapshot(int Tick, const void *pData, int Size);
 	void RecordMessage(const void *pData, int Size);
+	// FoxNet: a message the way it is stored in a demo, to insert between two chunks. Empty on failure.
+	static std::vector<unsigned char> EncodeMessage(const void *pData, int Size);
 
 	bool IsRecording() const override { return m_File != nullptr; }
 	int64_t FileSize() const;

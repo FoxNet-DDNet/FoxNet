@@ -367,6 +367,13 @@ public:
 	virtual const char *UploadDemo(int ClientId, int Seconds, float Time, const char *pAccountUsername, const char *pRequestedBy) = 0;
 	// Send a report to the reports channel, with a replay of the reported client if there is one.
 	virtual void SendReport(int AgainstId, const char *pMessage) = 0;
+	// Keep replays for the antibot even if no webhook of the server needs them.
+	virtual void KeepAntibotReplays() = 0;
+	// Send a finished webhook payload with the last seconds of this client attached, 0 for all of it.
+	// Returns false if there is no demo to send, then nothing is sent at all.
+	virtual bool SendAntibotDemo(int ClientId, int Seconds, const char *pWebhookUrl, const char *pPayload, bool IgnoreCooldown) = 0;
+	// Put a chat message at this moment of the demos above. It is not sent to anyone.
+	virtual void MarkAntibotDemo(int ClientId, const char *pText) = 0;
 	// FoxNet>
 	virtual void StopDemos() = 0;
 

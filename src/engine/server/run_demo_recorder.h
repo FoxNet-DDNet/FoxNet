@@ -32,6 +32,7 @@ class CRunDemoRecorder
 	static constexpr int64_t PART_LIMIT = 19'000'000;
 	static constexpr int MAX_PARTS = 10;
 	static constexpr int REPLAY_SEGMENT_SECONDS = 60;
+	static constexpr size_t MAX_SEGMENT_MARKS = 64;
 	// Discord only takes 10 MiB per file on servers without boosts
 	static constexpr int64_t REPLAY_SIZE_LIMIT = 9'000'000;
 	static constexpr int64_t DISCORD_FILE_LIMIT = 20'000'000;
@@ -49,6 +50,7 @@ class CRunDemoRecorder
 		REPLAY_START,
 		REPLAY_STOP,
 		REPLAY_CLIP,
+		REPLAY_MARK,
 	};
 
 	struct CEvent
@@ -66,6 +68,7 @@ class CRunDemoRecorder
 		std::string m_AccountUsername;
 		std::string m_RequestedBy;
 		std::string m_ReportPayload;
+		std::string m_ReportWebhookUrl;
 		std::shared_ptr<std::atomic<int>> m_pRank;
 		bool m_RankUnchanged = false;
 		bool m_TeamSaved = false;
@@ -79,6 +82,7 @@ class CRunDemoRecorder
 		std::string m_Base;
 		std::shared_ptr<std::atomic<int>> m_pRank;
 		std::string m_ReportPayload; // Only set for reports
+		std::string m_ReportWebhookUrl; // Empty for the reports webhook
 	};
 
 	struct CRun
@@ -100,6 +104,15 @@ class CRunDemoRecorder
 		int64_t m_Offset;
 	};
 
+	// A message for antibot demos only. It is never written into a segment, a clip that
+	// may show it inserts the chunk at the offset.
+	struct CMark
+	{
+		int m_Tick;
+		int64_t m_Offset;
+		std::vector<unsigned char> m_vChunk;
+	};
+
 	struct CReplaySegment
 	{
 		std::string m_File;
@@ -107,6 +120,7 @@ class CRunDemoRecorder
 		int64_t m_Size = 0;
 		int m_LastTick = -1;
 		std::vector<CKeyFrame> m_vKeyFrames;
+		std::vector<CMark> m_vMarks;
 	};
 
 	// Rolling recording of the last minutes of a client, independent of runs.
@@ -120,6 +134,7 @@ class CRunDemoRecorder
 		bool m_Sixup = false;
 		std::unique_ptr<CDemoRecorder> m_pRecorder;
 		std::deque<CReplaySegment> m_Segments;
+		std::vector<CMark> m_vPendingMarks; // Wait for the first keyframe of the segment
 	};
 
 	IStorage *m_pStorage;
@@ -138,6 +153,7 @@ class CRunDemoRecorder
 	std::array<std::atomic<bool>, MAX_CLIENTS> m_aOverflow{};
 	std::array<CRun, MAX_CLIENTS> m_aRuns;
 	std::array<bool, MAX_CLIENTS> m_aReplayActive{};
+	std::array<bool, MAX_CLIENTS> m_aReplaySixup{};
 	std::array<CReplay, MAX_CLIENTS> m_aReplays;
 	std::atomic<int> m_ReplaySeconds{0};
 
@@ -172,6 +188,7 @@ class CRunDemoRecorder
 	void CloseRun(CRun &Run, bool KeepFiles);
 	void HandleReplay(const CEvent &Event);
 	void HandleReplayClip(const CEvent &Event, CReplay &Replay);
+	static void WriteTimelineMarkers(std::vector<char> &vHeader, const std::vector<int> &vTicks, int FirstTick, int LastTick);
 	bool StartReplaySegment(CReplay &Replay);
 	void StopReplaySegment(CReplay &Replay);
 	void ResetReplay(CReplay &Replay);
@@ -180,7 +197,7 @@ class CRunDemoRecorder
 	void CheckRollover(int ClientId, CRun &Run);
 	void QueueUpload(CUpload Upload) NO_THREAD_SAFETY_ANALYSIS;
 	bool Upload(const CUpload &Upload);
-	bool UploadReport(const std::string &Base, const std::string &Payload);
+	bool UploadReport(const std::string &Base, const std::string &Payload, const std::string &WebhookUrl);
 	// Returns the HTTP status, 0 if there was no response.
 	int Post(const std::string &WebhookUrl, const std::string &Base, const std::string &Payload, const std::vector<std::string> &vFiles);
 
@@ -207,11 +224,17 @@ public:
 	void StartReplay(int ClientId, const char *pNetVersion, const char *pMap, const SHA256_DIGEST &MapSha256, unsigned MapCrc, bool Sixup);
 	void StopReplay(int ClientId);
 	bool IsReplayActive(int ClientId) const { return m_aReplayActive[ClientId]; }
+	// The protocol the replay is recorded in, still known while the client drops.
+	bool IsReplaySixup(int ClientId) const { return m_aReplaySixup[ClientId]; }
+	// A message that only shows up in demos sent to a webhook of the antibot.
+	void MarkReplay(int ClientId, int Tick, const void *pData, int Size);
 	// Send the last seconds of the rolling recording to the records channel, 0 for all of it.
 	// A negative time means that the player is not racing.
 	bool UploadReplay(int ClientId, int Seconds, float Time, const char *pPlayer, const char *pAccountUsername, const char *pRequestedBy);
 	// Send a report with the replay attached, or without it if that fails.
-	bool SendReport(int ClientId, int Seconds, const char *pPlayer, std::string Payload);
+	// Goes to the reports webhook if no other one is given. Only the antibot gives one, and
+	// only then the demo contains the marks.
+	bool SendReport(int ClientId, int Seconds, const char *pPlayer, std::string Payload, const char *pWebhookUrl = "");
 };
 
 #endif

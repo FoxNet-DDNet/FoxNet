@@ -1716,10 +1716,10 @@ int CServer::DelClientCallback(int ClientId, const char *pReason, void *pUser)
 		pThis->GameServer()->OnClientDataDrop(ClientId, pThis->m_aClients[ClientId].m_pPersistentData);
 	if(pThis->m_pRunDemoRecorder)
 		pThis->m_pRunDemoRecorder->Abort(ClientId);
-	pThis->StopReplay(ClientId);
 	pThis->m_aLastRunDemoUploadTick[ClientId] = 0;
 	pThis->m_aLastReportDemoTick[ClientId] = 0;
 
+	str_copy(pThis->m_aDroppingName, pThis->m_aClients[ClientId].m_aName);
 	pThis->m_aClients[ClientId].m_State = CClient::STATE_EMPTY;
 	pThis->m_aClients[ClientId].m_DnsblState = EDnsblState::NONE;
 	pThis->m_aClients[ClientId].m_pDnsblLookup = nullptr;
@@ -1746,6 +1746,9 @@ int CServer::DelClientCallback(int ClientId, const char *pReason, void *pUser)
 
 	pThis->GameServer()->TeehistorianRecordPlayerDrop(ClientId, pReason);
 	pThis->Antibot()->OnEngineClientDrop(ClientId, pReason);
+	// The antibot can still send a demo while the client drops
+	pThis->StopReplay(ClientId);
+	pThis->m_aLastAntibotDemoTick[ClientId] = 0;
 #if defined(CONF_FAMILY_UNIX)
 	pThis->SendConnLoggingCommand(CLOSE_SESSION, &Addr);
 #endif
@@ -3959,11 +3962,7 @@ int CServer::Run()
 	m_ModerationEventsReady = true;
 	m_pRegister->OnConfigChange();
 	if(g_Config.m_DcRecordsWebhookUrl[0] || g_Config.m_DcReportsWebhookUrl[0])
-	{
-		char aRunDemoFolder[IO_MAX_PATH_LENGTH];
-		Storage()->GetCompletePath(IStorage::TYPE_SAVE, "demos/runs", aRunDemoFolder, sizeof(aRunDemoFolder));
-		m_pRunDemoRecorder = std::make_unique<CRunDemoRecorder>(Storage(), m_pHttp, &m_SnapshotDelta, &m_SnapshotDeltaSixup, aRunDemoFolder, g_Config.m_DcRecordsWebhookUrl, g_Config.m_DcReportsWebhookUrl, this->Port(), g_Config.m_SvAccountsInstance);
-	}
+		CreateRunDemoRecorder(g_Config.m_DcRecordsWebhookUrl, g_Config.m_DcReportsWebhookUrl);
 
 	if(m_AuthManager.IsGenerated())
 	{
@@ -4043,6 +4042,10 @@ int CServer::Run()
 
 					m_GameStartTime = time_get();
 					m_CurrentGameTick = MIN_TICK;
+					// These would lie in the future now and block demos for as long
+					std::fill(std::begin(m_aLastRunDemoUploadTick), std::end(m_aLastRunDemoUploadTick), 0);
+					std::fill(std::begin(m_aLastReportDemoTick), std::end(m_aLastReportDemoTick), 0);
+					std::fill(std::begin(m_aLastAntibotDemoTick), std::end(m_aLastAntibotDemoTick), 0);
 					Kernel()->ReregisterInterface(GameServer());
 					m_ModerationEventsReady = false;
 					Console()->StoreCommands(true);
@@ -6684,6 +6687,64 @@ void CServer::SendReport(int AgainstId, const char *pMessage)
 		}
 	}
 	SendWebhookMessage(EWebhookCategory::REPORTS, g_Config.m_DcReportsWebhookUrl, pMessage, pTitle);
+}
+
+void CServer::CreateRunDemoRecorder(const char *pRecordsWebhookUrl, const char *pReportsWebhookUrl)
+{
+	char aRunDemoFolder[IO_MAX_PATH_LENGTH];
+	Storage()->GetCompletePath(IStorage::TYPE_SAVE, "demos/runs", aRunDemoFolder, sizeof(aRunDemoFolder));
+	m_pRunDemoRecorder = std::make_unique<CRunDemoRecorder>(Storage(), m_pHttp, &m_SnapshotDelta, &m_SnapshotDeltaSixup, aRunDemoFolder, pRecordsWebhookUrl, pReportsWebhookUrl, Port(), g_Config.m_SvAccountsInstance);
+}
+
+void CServer::KeepAntibotReplays()
+{
+	// No webhooks, runs that are already recorded the normal way have to stay that way
+	if(!m_pRunDemoRecorder && Config()->m_SvDemoReplayLength > 0)
+		CreateRunDemoRecorder("", "");
+}
+
+bool CServer::SendAntibotDemo(int ClientId, int Seconds, const char *pWebhookUrl, const char *pPayload, bool IgnoreCooldown)
+{
+	if(!m_pRunDemoRecorder || ClientId < 0 || ClientId >= MAX_CLIENTS || !pWebhookUrl || !pWebhookUrl[0] || !pPayload || !pPayload[0])
+		return false;
+	if(!IgnoreCooldown && m_aLastAntibotDemoTick[ClientId] && Tick() - m_aLastAntibotDemoTick[ClientId] < TickSpeed() * RUN_DEMO_UPLOAD_COOLDOWN_SECONDS)
+		return false;
+	const char *pName = m_aClients[ClientId].m_State == CClient::STATE_EMPTY ? m_aDroppingName : ClientName(ClientId);
+	if(!m_pRunDemoRecorder->SendReport(ClientId, Seconds, pName, pPayload, pWebhookUrl))
+		return false;
+	m_aLastAntibotDemoTick[ClientId] = Tick();
+	return true;
+}
+
+void CServer::MarkAntibotDemo(int ClientId, const char *pText)
+{
+	if(!m_pRunDemoRecorder || ClientId < 0 || ClientId >= MAX_CLIENTS || !pText || !pText[0] || !m_pRunDemoRecorder->IsReplayActive(ClientId))
+		return;
+	const bool Sixup = m_pRunDemoRecorder->IsReplaySixup(ClientId);
+	const auto &Mark = [&](const auto &Msg) {
+		using CMsg = std::decay_t<decltype(Msg)>;
+		CMsgPacker Packer(CMsg::ms_MsgId, false, protocol7::is_sixup<CMsg>::value);
+		CPacker Pack;
+		if(!Msg.Pack(&Packer) && RepackMsg(&Packer, Pack, Sixup))
+			m_pRunDemoRecorder->MarkReplay(ClientId, Tick(), Pack.Data(), Pack.Size());
+	};
+	if(Sixup)
+	{
+		protocol7::CNetMsg_Sv_Chat Msg;
+		Msg.m_Mode = protocol7::CHAT_ALL;
+		Msg.m_ClientId = -1;
+		Msg.m_TargetId = -1;
+		Msg.m_pMessage = pText;
+		Mark(Msg);
+	}
+	else
+	{
+		CNetMsg_Sv_Chat Msg;
+		Msg.m_Team = 0;
+		Msg.m_ClientId = -1;
+		Msg.m_pMessage = pText;
+		Mark(Msg);
+	}
 }
 
 void CServer::SendModerationEvent(const CModerationEvent &Event)

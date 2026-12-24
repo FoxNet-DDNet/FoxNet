@@ -188,4 +188,21 @@ void AntibobServerInstance(char *pBuf, int BufSize)
 	// Raw name, the module decides how to join it onto a title.
 	str_copy(pBuf, g_Config.m_SvAccountsInstance, BufSize);
 }
+
+void AntibobKeepReplays()
+{
+	if(g_AntibobContext.m_pGameServer)
+		g_AntibobContext.m_pGameServer->Server()->KeepAntibotReplays();
+}
+
+bool AntibobSendDemo(int ClientId, int Seconds, const char *pWebhookUrl, const char *pPayload, bool IgnoreCooldown)
+{
+	return g_AntibobContext.m_pGameServer && g_AntibobContext.m_pGameServer->Server()->SendAntibotDemo(ClientId, Seconds, pWebhookUrl, pPayload, IgnoreCooldown);
+}
+
+void AntibobMarkDemo(int ClientId, const char *pText)
+{
+	if(g_AntibobContext.m_pGameServer)
+		g_AntibobContext.m_pGameServer->Server()->MarkAntibotDemo(ClientId, pText);
+}
 }

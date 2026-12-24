@@ -262,58 +262,78 @@ void CDemoRecorder::WriteTickMarker(int Tick, bool Keyframe)
 		m_FirstTick = Tick;
 }
 
-bool CDemoRecorder::Write(int Type, const void *pData, int Size)
+int CDemoRecorder::EncodeChunk(int Type, const void *pData, int Size, unsigned char (&aHeader)[3], int &HeaderSize, char (&aBody)[64 * 1024])
 {
-	if(!m_File)
-		return false;
-
 	if(Size > 64 * 1024)
 	{
 		log_error("demo_recorder", "Dropped chunk of type %d, size %d is too large", Type, Size);
-		return false;
+		return -1;
 	}
 
 	/* pad the data with 0 so we get an alignment of 4,
 	else the compression won't work and miss some bytes */
 	char aBuffer[64 * 1024];
-	char aBuffer2[64 * 1024];
-	mem_copy(aBuffer2, pData, Size);
+	mem_copy(aBody, pData, Size);
 	while(Size & 3)
-		aBuffer2[Size++] = 0;
-	Size = CVariableInt::Compress(aBuffer2, Size, aBuffer, sizeof(aBuffer)); // buffer2 -> buffer
+		aBody[Size++] = 0;
+	Size = CVariableInt::Compress(aBody, Size, aBuffer, sizeof(aBuffer)); // body -> buffer
 	if(Size < 0)
-		return false;
+		return -1;
 
-	Size = CNetBase::Compress(aBuffer, Size, aBuffer2, sizeof(aBuffer2)); // buffer -> buffer2
+	Size = CNetBase::Compress(aBuffer, Size, aBody, sizeof(aBody)); // buffer -> body
 	if(Size < 0)
-		return false;
+		return -1;
 
-	unsigned char aChunk[3];
-	aChunk[0] = ((Type & 0x3) << 5);
+	aHeader[0] = ((Type & 0x3) << 5);
 	if(Size < 30)
 	{
-		aChunk[0] |= Size;
-		io_write(m_File, aChunk, 1);
+		aHeader[0] |= Size;
+		HeaderSize = 1;
+	}
+	else if(Size < 256)
+	{
+		aHeader[0] |= 30;
+		aHeader[1] = Size & 0xff;
+		HeaderSize = 2;
 	}
 	else
 	{
-		if(Size < 256)
-		{
-			aChunk[0] |= 30;
-			aChunk[1] = Size & 0xff;
-			io_write(m_File, aChunk, 2);
-		}
-		else
-		{
-			aChunk[0] |= 31;
-			aChunk[1] = Size & 0xff;
-			aChunk[2] = Size >> 8;
-			io_write(m_File, aChunk, 3);
-		}
+		aHeader[0] |= 31;
+		aHeader[1] = Size & 0xff;
+		aHeader[2] = Size >> 8;
+		HeaderSize = 3;
 	}
+	return Size;
+}
 
-	io_write(m_File, aBuffer2, Size);
+bool CDemoRecorder::Write(int Type, const void *pData, int Size)
+{
+	if(!m_File)
+		return false;
+
+	unsigned char aHeader[3];
+	int HeaderSize;
+	char aBody[64 * 1024];
+	const int BodySize = EncodeChunk(Type, pData, Size, aHeader, HeaderSize, aBody);
+	if(BodySize < 0)
+		return false;
+
+	io_write(m_File, aHeader, HeaderSize);
+	io_write(m_File, aBody, BodySize);
 	return true;
+}
+
+std::vector<unsigned char> CDemoRecorder::EncodeMessage(const void *pData, int Size)
+{
+	unsigned char aHeader[3];
+	int HeaderSize;
+	char aBody[64 * 1024];
+	const int BodySize = EncodeChunk(CHUNKTYPE_MESSAGE, pData, Size, aHeader, HeaderSize, aBody);
+	if(BodySize < 0)
+		return {};
+	std::vector<unsigned char> vChunk(aHeader, aHeader + HeaderSize);
+	vChunk.insert(vChunk.end(), aBody, aBody + BodySize);
+	return vChunk;
 }
 
 void CDemoRecorder::RecordSnapshot(int Tick, const void *pData, int Size)

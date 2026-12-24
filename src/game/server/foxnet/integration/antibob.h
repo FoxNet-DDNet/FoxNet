@@ -70,6 +70,14 @@ ANTIBOBAPI int AntibobServerPort();
 ANTIBOBAPI void AntibobServerInstance(char *pBuf, int BufSize);
 ANTIBOBAPI bool AntibobPublishFingerprint(const char *pCommand);
 ANTIBOBAPI void AntibobRegisterBanHooks(FAntibobBanHook pBanHook, FAntibobUnbanHook pUnbanHook, FAntibobClearBansHook pClearHook);
+// The replay only covers what was recorded since this was first called.
+ANTIBOBAPI void AntibobKeepReplays();
+// Posts the payload to the webhook with a demo of the last seconds of this client, 0 for as
+// much as fits. False means nothing was sent: no replay, or one was sent for this client a
+// moment ago and IgnoreCooldown is not set.
+ANTIBOBAPI bool AntibobSendDemo(int ClientId, int Seconds, const char *pWebhookUrl, const char *pPayload, bool IgnoreCooldown);
+// Shows a chat message at this moment in the demos above. No client and no other demo gets it.
+ANTIBOBAPI void AntibobMarkDemo(int ClientId, const char *pText);
 }
 
 #endif

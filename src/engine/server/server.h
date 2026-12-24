@@ -549,6 +549,13 @@ public:
 	const char *UploadDemo(int ClientId, int Seconds, float Time, const char *pAccountUsername, const char *pRequestedBy) override;
 	void SendReport(int AgainstId, const char *pMessage) override;
 	int m_aLastReportDemoTick[MAX_CLIENTS] = {};
+	void KeepAntibotReplays() override;
+	bool SendAntibotDemo(int ClientId, int Seconds, const char *pWebhookUrl, const char *pPayload, bool IgnoreCooldown) override;
+	void MarkAntibotDemo(int ClientId, const char *pText) override;
+	int m_aLastAntibotDemoTick[MAX_CLIENTS] = {};
+	// The client has no name anymore when the antibot hears about the drop
+	char m_aDroppingName[MAX_NAME_LENGTH] = "";
+	void CreateRunDemoRecorder(const char *pRecordsWebhookUrl, const char *pReportsWebhookUrl);
 	// The recorder also exists without a records webhook to keep replays for reports
 	bool RecordsRuns() const;
 	void StartReplay(int ClientId);
