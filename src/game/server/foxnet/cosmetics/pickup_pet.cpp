@@ -240,7 +240,7 @@ void CPickupPet::Snap(int SnappingClient)
 	if(!CanSnapEntity(SnappingClient, &pSnapPlayer))
 		return;
 
-	if(m_Owner != SnappingClient && pSnapPlayer && !pSnapPlayer->Acc()->m_Configs.m_Cosmetics.m_ShowEffects)
+	if(m_Owner != SnappingClient && pSnapPlayer && !pSnapPlayer->Acc()->m_Configs.m_Cosmetics.m_ShowPets)
 		return;
 
 	int Type = (Server()->Tick() / Server()->TickSpeed()) % 2 ? POWERUP_ARMOR : POWERUP_HEALTH;

@@ -56,6 +56,7 @@ constexpr const char *SETTINGS_COSMETICS_DEATHS = "Deaths";
 constexpr const char *SETTINGS_COSMETICS_TRAILS = "Trails";
 constexpr const char *SETTINGS_COSMETICS_HATS = "Hats";
 constexpr const char *SETTINGS_COSMETICS_EFFECTS = "Effects";
+constexpr const char *SETTINGS_COSMETICS_PETS = "Pets";
 
 constexpr const char *SETTINGS_0_ROTATION = "0°";
 constexpr const char *SETTINGS_90_ROTATION = "90°";
@@ -430,6 +431,11 @@ bool CVoteMenu::IsCustomVoteOption(const CNetMsg_Cl_CallVote *pMsg, int ClientId
 		if(IsOption(pVote, SETTINGS_COSMETICS_EFFECTS))
 		{
 			Acc.m_Configs.m_Cosmetics.m_ShowEffects = !Acc.m_Configs.m_Cosmetics.m_ShowEffects;
+			return true;
+		}
+		if(IsOption(pVote, SETTINGS_COSMETICS_PETS))
+		{
+			Acc.m_Configs.m_Cosmetics.m_ShowPets = !Acc.m_Configs.m_Cosmetics.m_ShowPets;
 			return true;
 		}
 
@@ -1703,7 +1709,7 @@ void CVoteMenu::PrepareSettings(int ClientId)
 	AddVoteSeparator();
 
 	AddVoteText(ConvertToSmallCaps("Show Cosmetics:"));
-	AddVoteCheckBox(SETTINGS_COSMETICS_ANY, pAcc->m_Configs.m_Cosmetics.m_ShowRainbow && pAcc->m_Configs.m_Cosmetics.m_ShowGuns && pAcc->m_Configs.m_Cosmetics.m_ShowIndicators && pAcc->m_Configs.m_Cosmetics.m_ShowDeaths && pAcc->m_Configs.m_Cosmetics.m_ShowTrails && pAcc->m_Configs.m_Cosmetics.m_ShowHats && pAcc->m_Configs.m_Cosmetics.m_ShowEffects);
+	AddVoteCheckBox(SETTINGS_COSMETICS_ANY, pAcc->m_Configs.m_Cosmetics.m_ShowRainbow && pAcc->m_Configs.m_Cosmetics.m_ShowGuns && pAcc->m_Configs.m_Cosmetics.m_ShowIndicators && pAcc->m_Configs.m_Cosmetics.m_ShowDeaths && pAcc->m_Configs.m_Cosmetics.m_ShowTrails && pAcc->m_Configs.m_Cosmetics.m_ShowHats && pAcc->m_Configs.m_Cosmetics.m_ShowEffects && pAcc->m_Configs.m_Cosmetics.m_ShowPets);
 	AddVoteCheckBox(SETTINGS_COSMETICS_RAINBOW, pAcc->m_Configs.m_Cosmetics.m_ShowRainbow);
 	AddVoteCheckBox(SETTINGS_COSMETICS_GUNS, pAcc->m_Configs.m_Cosmetics.m_ShowGuns);
 	AddVoteCheckBox(SETTINGS_COSMETICS_GUNHITS, pAcc->m_Configs.m_Cosmetics.m_ShowIndicators);
@@ -1711,6 +1717,7 @@ void CVoteMenu::PrepareSettings(int ClientId)
 	AddVoteCheckBox(SETTINGS_COSMETICS_TRAILS, pAcc->m_Configs.m_Cosmetics.m_ShowTrails);
 	AddVoteCheckBox(SETTINGS_COSMETICS_HATS, pAcc->m_Configs.m_Cosmetics.m_ShowHats);
 	AddVoteCheckBox(SETTINGS_COSMETICS_EFFECTS, pAcc->m_Configs.m_Cosmetics.m_ShowEffects);
+	AddVoteCheckBox(SETTINGS_COSMETICS_PETS, pAcc->m_Configs.m_Cosmetics.m_ShowPets);
 
 	int ClientVersion = Server()->GetClientVersion(ClientId);
 	if(ClientVersion >= VERSION_DDNET_PICKUP_ROTATION || ClientVersion == -1)

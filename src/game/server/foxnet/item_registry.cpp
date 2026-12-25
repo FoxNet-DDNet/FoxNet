@@ -88,7 +88,7 @@ void CItemRegistry::Init()
 		[](CPlayer &pl, const CItemConfig &, int) { pl.SetHalo(true); },
 		[](CPlayer &pl, const CItemConfig &, int) { pl.SetHalo(false); }});
 
-	Add({EItemId::Pixel, EItemType::Effect, "Pixel", "P",
+	Add({EItemId::Pixel, EItemType::Pet, "Pixel", "P",
 		EItemFlag::Equippable, EExclusiveGroup::Pet, 1000000, 100,
 		"A retro pixel pet that plays idle games",
 		[](CPlayer &pl, const CItemConfig &, int) { pl.SetPetType(EPetType::Pixel); },
@@ -97,8 +97,8 @@ void CItemRegistry::Init()
 				pl.SetPetType(EPetType::None);
 		}});
 
-	Add({EItemId::PickupPet, EItemType::Effect, "Pickup Pet", "P_P",
-		EItemFlag::Equippable, EExclusiveGroup::Pet, UnbuyablePrice, 50,
+	Add({EItemId::PickupPet, EItemType::Pet, "Pickup", "P_P",
+		EItemFlag::Equippable, EExclusiveGroup::Pet, 650000, 50,
 		"A little heart and shield that follows you around",
 		[](CPlayer &pl, const CItemConfig &, int) { pl.SetPetType(EPetType::Pickup); },
 		[](CPlayer &pl, const CItemConfig &, int) {

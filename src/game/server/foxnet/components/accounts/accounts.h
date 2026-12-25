@@ -103,6 +103,7 @@ enum Configs
 	CONFIG_COSMETIC_TRAILS,
 	CONFIG_COSMETIC_HATS,
 	CONFIG_COSMETIC_EFFECTS,
+	CONFIG_COSMETIC_PETS,
 
 	CONFIG_DEFAULTPAGE,
 	NUM_CONFIGS
@@ -128,6 +129,7 @@ constexpr const char *g_apAccConfigNames[NUM_CONFIGS] = {
 	"CosmeticShowTrails",
 	"CosmeticShowHats",
 	"CosmeticShowEffects",
+	"CosmeticShowPets",
 
 	"DefaultPage",
 };
@@ -188,6 +190,7 @@ public:
 		bool m_ShowTrails = true;
 		bool m_ShowHats = true;
 		bool m_ShowEffects = true;
+		bool m_ShowPets = true;
 	} m_Cosmetics;
 
 	void ToggleCosmetics()
@@ -195,7 +198,7 @@ public:
 		bool NewState = !(m_Cosmetics.m_ShowRainbow && m_Cosmetics.m_ShowGuns &&
 				  m_Cosmetics.m_ShowIndicators && m_Cosmetics.m_ShowDeaths &&
 				  m_Cosmetics.m_ShowTrails && m_Cosmetics.m_ShowHats &&
-				  m_Cosmetics.m_ShowEffects);
+				  m_Cosmetics.m_ShowEffects && m_Cosmetics.m_ShowPets);
 		m_Cosmetics.m_ShowRainbow = NewState;
 		m_Cosmetics.m_ShowGuns = NewState;
 		m_Cosmetics.m_ShowIndicators = NewState;
@@ -203,6 +206,7 @@ public:
 		m_Cosmetics.m_ShowTrails = NewState;
 		m_Cosmetics.m_ShowHats = NewState;
 		m_Cosmetics.m_ShowEffects = NewState;
+		m_Cosmetics.m_ShowPets = NewState;
 	}
 };
 

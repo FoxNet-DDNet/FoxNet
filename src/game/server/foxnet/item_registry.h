@@ -80,6 +80,7 @@ enum class EItemType
 	Gun,
 	Trail,
 	Effect,
+	Pet,
 	Death,
 	Indicator,
 	Rainbow,
@@ -148,6 +149,7 @@ inline const char *ItemTypeToName(EItemType Type)
 	case EItemType::Gun: return ConvertToSmallCaps("Guns");
 	case EItemType::Trail: return ConvertToSmallCaps("Trails");
 	case EItemType::Effect: return ConvertToSmallCaps("Effects");
+	case EItemType::Pet: return ConvertToSmallCaps("Pets");
 	case EItemType::Death: return ConvertToSmallCaps("Death Effects");
 	case EItemType::Indicator: return ConvertToSmallCaps("Gun Hit Effects");
 	case EItemType::Rainbow: return ConvertToSmallCaps("Rainbow Effects");

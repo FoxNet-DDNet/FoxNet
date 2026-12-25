@@ -1787,6 +1787,8 @@ CClientMask CGameTeams::CosmeticMask(int Team, int MultiMapIdx, int Asker, EItem
 			ShowCosmetic = Configs.m_Cosmetics.m_ShowHats;
 		else if(Type == EItemType::Effect)
 			ShowCosmetic = Configs.m_Cosmetics.m_ShowEffects;
+		else if(Type == EItemType::Pet)
+			ShowCosmetic = Configs.m_Cosmetics.m_ShowPets;
 
 		if(!Opposite)
 		{
