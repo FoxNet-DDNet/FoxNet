@@ -1154,6 +1154,8 @@ void CPlayer::SetDamageIndType(int Type)
 void CPlayer::SetGunType(EGunType Type)
 {
 	Cosmetics()->m_GunType = Type;
+	if(GetCharacter())
+		GetCharacter()->UpdateCosmeticTunes();
 }
 
 void CPlayer::SetStrongBloody(bool Active)

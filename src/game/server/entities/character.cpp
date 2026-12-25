@@ -3417,6 +3417,7 @@ void CCharacter::FoxNetSpawn()
 	m_Snake.OnSpawn(this);
 	m_Ufo.OnSpawn(this);
 	m_PowerHookedId = -1;
+	UpdateCosmeticTunes();
 
 	bool ShouldSolo = true;
 	// Both are per map, a casino map on a solo server hands out spawn solo like any normal map
@@ -3612,6 +3613,16 @@ void CCharacter::OnTuneOverridesChanged()
 {
 	m_Core.m_Tuning = *GetCurrentTuning();
 	m_TuneOverridesChanged = true; // sent once in the next tick
+}
+
+void CCharacter::UpdateCosmeticTunes()
+{
+	constexpr float CubeGunFireDelayFactor = 4.0f;
+
+	if(GetPlayer()->Cosmetics()->m_GunType == EGunType::Cube)
+		ScaleTune(ETuneSource::Cosmetic, &CTuningParams::m_GunFireDelay, CubeGunFireDelayFactor);
+	else
+		ResetTune(ETuneSource::Cosmetic, &CTuningParams::m_GunFireDelay);
 }
 
 void CCharacter::SetUfo(bool Set)

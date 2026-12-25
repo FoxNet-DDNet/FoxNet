@@ -365,6 +365,7 @@ public:
 	void ResetTune(ETuneSource Source, CTuneParam CTuningParams::*pParam) { ResetTune(Source, CTuneOverrides::IndexOf(pParam)); }
 	void ResetTunes(ETuneSource Source);
 	void ApplyTuneOverrides(CTuningParams *pTuning) const { m_TuneOverrides.Apply(pTuning); }
+	void UpdateCosmeticTunes();
 
 	CClientMask CosmeticMask(EItemType Type);
 	CClientMask OppositeCosmeticMask(EItemType Type);
