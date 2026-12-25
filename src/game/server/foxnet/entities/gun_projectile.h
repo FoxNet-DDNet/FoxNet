@@ -11,6 +11,7 @@
 #include <game/server/foxnet/entities/foxnet_entity.h>
 #include <game/server/player.h>
 
+#include <array>
 #include <optional>
 
 class CGameWorld;
@@ -68,6 +69,13 @@ private:
 
 	std::optional<int> m_ExtraId;
 
+	static constexpr int NUM_CUBE_EDGES = 12;
+	std::array<std::optional<int>, NUM_CUBE_EDGES> m_aCubeIds; // ascending, higher ids are drawn on top
+	vec3 m_CubeAngles = vec3(0, 0, 0);
+	vec3 m_CubeSpin = vec3(0, 0, 0); // radians per tick
+	vec2 m_CosmeticDeathPos = vec2(0, 0);
+	int m_CosmeticDeathTick = 0;
+
 	bool m_Phasing;
 	EWallBehavior m_WallBehavior;
 	EWallBehavior WallBehavior() const;
@@ -83,9 +91,13 @@ private:
 	void TickSway();
 	void TickControl();
 
+	void KillCosmetic(vec2 Pos);
+	bool CubeShrinking();
+
 	void EmitHitEffect(bool HitPlayer, vec2 NewPos, vec2 CurPos, vec2 Direction, CClientMask Audience);
 
 	void SnapCosmeticBullet(int SnappingClient);
+	void SnapCube(int SnappingClient);
 	void SnapVanillaBullet(int SnappingClient);
 
 	void SnapProjectileNetObj(int SnappingClient);

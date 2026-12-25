@@ -199,6 +199,14 @@ void CItemRegistry::Init()
 				pl.SetGunType(EGunType::None);
 		}, 60});
 
+	Add({EItemId::CubeGun, EItemType::Gun, "Cube Gun", "G_Cu", EItemFlag::Equippable,
+		EExclusiveGroup::Gun, UnbuyablePrice, 60, "Shoot spinning 3D cubes made of lasers",
+		[](CPlayer &pl, const CItemConfig &, int) { pl.SetGunType(EGunType::Cube); },
+		[](CPlayer &pl, const CItemConfig &, int) {
+			if(pl.Cosmetics()->m_GunType == EGunType::Cube)
+				pl.SetGunType(EGunType::None);
+		}});
+
 	// Indicators
 	Add({EItemId::IndicatorClockwise, EItemType::Indicator, "Clockwise Indicator", "I_C",
 		EItemFlag::Equippable, EExclusiveGroup::DamageIndicator, 12500, 5, "Gun Hit -> turns Clockwise",

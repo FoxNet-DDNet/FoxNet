@@ -20,10 +20,17 @@
 #include <game/server/gameworld.h>
 #include <game/server/player.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <random>
 #include <utility>
+
+constexpr float CubeHalfSize = 24.0f;
+constexpr float CubeViewDistance = 96.0f;
+constexpr float CubeMinSpin = 0.03f;
+constexpr float CubeMaxSpin = 0.07f;
+constexpr int CubeShrinkTicks = 9;
 
 CGunProjectile::CGunProjectile(CGameWorld *pGameWorld, int Owner, vec2 Pos, vec2 Dir, vec2 MouseTarget, int Span) :
 	CEntityOwned(pGameWorld, Owner, CGameWorld::ENTTYPE_GUN_PROJECTILE, Pos)
@@ -86,6 +93,17 @@ CGunProjectile::CGunProjectile(CGameWorld *pGameWorld, int Owner, vec2 Pos, vec2
 	if(ExtraIdNeeded)
 		m_ExtraId = Server()->SnapNewId();
 
+	if(m_GunType == EGunType::Cube)
+	{
+		for(auto &Id : m_aCubeIds)
+			Id = Server()->SnapNewId();
+		std::sort(m_aCubeIds.begin(), m_aCubeIds.end());
+
+		auto RandomSpin = []() { return random_float(CubeMinSpin, CubeMaxSpin) * (random_float() < 0.5f ? -1.0f : 1.0f); };
+		m_CubeAngles = vec3(random_float(2.0f * pi), random_float(2.0f * pi), random_float(2.0f * pi));
+		m_CubeSpin = vec3(RandomSpin(), RandomSpin(), RandomSpin());
+	}
+
 	if(pOwnerChar && m_GunType == EGunType::Spooky)
 	{
 		for(int i = 0; i < MAX_CLIENTS; i++)
@@ -104,6 +122,8 @@ CGunProjectile::CGunProjectile(CGameWorld *pGameWorld, int Owner, vec2 Pos, vec2
 		m_LifeSpan = Span * 1.25f;
 	else if(m_GunType == EGunType::Intertwine || m_GunType == EGunType::Spooky)
 		m_LifeSpan = Span * 1.2f;
+	else if(m_GunType == EGunType::Cube)
+		m_LifeSpan = Span * 0.6f;
 
 	if(m_PhaseGun || m_GunType == EGunType::Spooky)
 		m_WallBehavior = EWallBehavior::Phase;
@@ -115,6 +135,9 @@ CGunProjectile::~CGunProjectile()
 {
 	if(m_ExtraId.has_value())
 		Server()->SnapFreeId(m_ExtraId.value());
+	for(const auto &Id : m_aCubeIds)
+		if(Id.has_value())
+			Server()->SnapFreeId(Id.value());
 }
 
 void CGunProjectile::Reset()
@@ -151,6 +174,8 @@ float CGunProjectile::SpeedFactor() const
 		return 0.8f;
 	if(m_GunType == EGunType::Spooky)
 		return 0.3f; // very slow
+	if(m_GunType == EGunType::Cube)
+		return 0.25f;
 
 	return 1.0f;
 }
@@ -165,7 +190,7 @@ vec2 CGunProjectile::RealPos(float Time)
 	{
 		return CalcPos(m_Pos, m_Direction, GunCurvature(), GunSpeed() * SpeedFactor(), Time);
 	}
-	else if(m_GunType == EGunType::Spooky)
+	else if(m_GunType == EGunType::Spooky || m_GunType == EGunType::Cube)
 	{
 		return CalcPos(m_Pos, m_Direction, GunCurvature(), GunSpeed() * SpeedFactor(), Time);
 	}
@@ -300,6 +325,21 @@ void CGunProjectile::TickControl()
 	m_Direction = direction(CurAngle + Step);
 }
 
+void CGunProjectile::KillCosmetic(vec2 Pos)
+{
+	m_CosmeticDead = true;
+	m_CosmeticDeathPos = Pos;
+	m_CosmeticDeathTick = Server()->Tick();
+
+	if(m_VanillaDead && !CubeShrinking())
+		Reset();
+}
+
+bool CGunProjectile::CubeShrinking()
+{
+	return m_GunType == EGunType::Cube && m_CosmeticDead && Server()->Tick() - m_CosmeticDeathTick < CubeShrinkTicks;
+}
+
 void CGunProjectile::Tick()
 {
 	if(m_MarkedForDestroy)
@@ -316,7 +356,7 @@ void CGunProjectile::Tick()
 	}
 	if(m_CosmeticDead)
 	{
-		if(m_VanillaDead)
+		if(m_VanillaDead && !CubeShrinking())
 			Reset();
 		return;
 	}
@@ -356,9 +396,7 @@ void CGunProjectile::Tick()
 
 	if(m_LifeSpan == -1)
 	{
-		m_CosmeticDead = true;
-		if(m_VanillaDead)
-			Reset();
+		KillCosmetic(CurPos);
 		return;
 	}
 
@@ -469,9 +507,7 @@ void CGunProjectile::Tick()
 
 		// Each audience gets its impact effect when the projectile it sees hits.
 		EmitHitEffect(pTargetChr != nullptr, NewPos, CurPos, Direction, m_MaskGun);
-		m_CosmeticDead = true;
-		if(m_VanillaDead)
-			Reset();
+		KillCosmetic(NewPos);
 		return;
 	}
 
@@ -496,8 +532,78 @@ void CGunProjectile::Tick()
 	}
 }
 
+void CGunProjectile::SnapCube(int SnappingClient)
+{
+	float Size = CubeHalfSize;
+	vec2 Center;
+	if(m_CosmeticDead)
+	{
+		if(!CubeShrinking())
+			return;
+
+		const float Progress = (Server()->Tick() - m_CosmeticDeathTick) / (float)CubeShrinkTicks;
+		Size *= 1.0f - Progress * Progress * (3.0f - 2.0f * Progress);
+		Center = m_CosmeticDeathPos;
+	}
+	else
+		Center = RealPos((Server()->Tick() - m_StartTick) / (float)Server()->TickSpeed());
+
+	if(NetworkClipped(SnappingClient, Center))
+		return;
+
+	const vec3 Angles = m_CubeAngles + m_CubeSpin * (float)(Server()->Tick() - m_SpawnTick);
+	const vec2 RotX = direction(Angles.x);
+	const vec2 RotY = direction(Angles.y);
+	const vec2 RotZ = direction(Angles.z);
+
+	static constexpr int CORNERS[8][3] = {
+		{-1, -1, -1}, {1, -1, -1}, {1, 1, -1}, {-1, 1, -1},
+		{-1, -1, 1}, {1, -1, 1}, {1, 1, 1}, {-1, 1, 1}};
+	static constexpr int EDGES[NUM_CUBE_EDGES][2] = {
+		{0, 1}, {1, 2}, {2, 3}, {3, 0},
+		{4, 5}, {5, 6}, {6, 7}, {7, 4},
+		{0, 4}, {1, 5}, {2, 6}, {3, 7}};
+
+	vec2 aCorners[8];
+	float aDepths[8];
+	for(int i = 0; i < 8; i++)
+	{
+		vec3 P = vec3(CORNERS[i][0], CORNERS[i][1], CORNERS[i][2]) * Size;
+		P = vec3(P.x, P.y * RotX.x - P.z * RotX.y, P.y * RotX.y + P.z * RotX.x);
+		P = vec3(P.x * RotY.x + P.z * RotY.y, P.y, P.z * RotY.x - P.x * RotY.y);
+		P = vec3(P.x * RotZ.x - P.y * RotZ.y, P.x * RotZ.y + P.y * RotZ.x, P.z);
+
+		const vec2 Corner = Center + vec2(P.x, P.y) * (CubeViewDistance / (CubeViewDistance - P.z));
+		aCorners[i] = vec2(round_to_int(Corner.x), round_to_int(Corner.y));
+		aDepths[i] = P.z;
+	}
+
+	std::array<int, NUM_CUBE_EDGES> aOrder;
+	for(int i = 0; i < NUM_CUBE_EDGES; i++)
+		aOrder[i] = i;
+	std::sort(aOrder.begin(), aOrder.end(), [&](int a, int b) {
+		return aDepths[EDGES[a][0]] + aDepths[EDGES[a][1]] < aDepths[EDGES[b][0]] + aDepths[EDGES[b][1]];
+	});
+
+	// Cosmetic lasers interpolate by id, which breaks when ids move between edges
+	const CSnapContext Context(Server()->GetClientVersion(SnappingClient), Server()->IsSixup(SnappingClient), SnappingClient);
+	for(int i = 0; i < NUM_CUBE_EDGES; i++)
+	{
+		if(!m_aCubeIds[i].has_value())
+			continue;
+		const int *pEdge = EDGES[aOrder[i]];
+		GameServer()->SnapLaserObject(Context, m_aCubeIds[i].value(), aCorners[pEdge[1]], aCorners[pEdge[0]], Server()->Tick(), m_Owner, LASERTYPE_RIFLE, -1, -1, LASERFLAG_NO_PREDICT);
+	}
+}
+
 void CGunProjectile::SnapCosmeticBullet(int SnappingClient)
 {
+	if(m_GunType == EGunType::Cube)
+	{
+		SnapCube(SnappingClient);
+		return;
+	}
+
 	if(m_CosmeticDead)
 		return;
 

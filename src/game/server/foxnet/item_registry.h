@@ -30,6 +30,7 @@ enum class EItemId
 	IntertwiningGun,
 	ControllableGun,
 	SpookyGun,
+	CubeGun,
 	IndicatorClockwise,
 	IndicatorCounterclockwise,
 	IndicatorInwardTurning,

@@ -418,7 +418,7 @@ Names of groups that turn their quads into a minigame:
 |c_hookpower|0 = Normal, 1 = Bloody, 2 = Rainbow|
 |c_death_type|0 = None, 1 = Hammer Hit, 2 = Explosion, 3 = Damage Indicator, 4 = Laser, 5 = Meteor|
 |c_damageind_type|0 = None, 1 = Clockwise, 2 = Counterclockwise, 3 = Inward, 4 = Outward, 5 = Line, 6 = Crisscross|
-|c_gun_type|0 = None, 1 = Heart, 2 = Mixed, 3 = Laser, 4 = Snowflake, 5 = Intertwine, 6 = Sway, 7 = Control, 8 = Spooky, 9 = Randomizer|
+|c_gun_type|0 = None, 1 = Heart, 2 = Mixed, 3 = Laser, 4 = Snowflake, 5 = Intertwine, 6 = Sway, 7 = Control, 8 = Spooky, 9 = Cube, 10 = Randomizer|
 |c_hat_type|0 = None, 1 = Hammer, 2 = Gun, 3 = Shotgun, 4 = Grenade, 5 = Laser, 6 = Ninja, 7 = Party, 8 = Tophat, 9 = Antennae|
 |c_pet_type|0 = None, 1 = Pixel, 2 = Pickup|
 |c_name_effect|0 = None, 1 = Space Shift, 2 = Case Shift, 3 = Both|
