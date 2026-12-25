@@ -384,20 +384,6 @@ void CGameContext::ConStaffInd(IConsole::IResult *pResult, void *pUserData)
 	log_info("cosmetics", "Set staff indicator to %d for player %s", Set, pSelf->Server()->ClientName(Victim));
 }
 
-void CGameContext::ConSetPickupPet(IConsole::IResult *pResult, void *pUserData)
-{
-	CGameContext *pSelf = (CGameContext *)pUserData;
-	int Victim = pResult->NumArguments() ? pResult->GetVictim() : pResult->m_ClientId;
-
-	CPlayer *pPlayer = pSelf->m_apPlayers[Victim];
-
-	if(!pPlayer)
-		return;
-	bool Set = pPlayer->Cosmetics()->m_PetType != EPetType::Pickup;
-	pPlayer->SetPetType(Set ? EPetType::Pickup : EPetType::None);
-	log_info("cosmetics", "Set pickup pet to %d for player %s", Set, pSelf->Server()->ClientName(Victim));
-}
-
 void CGameContext::ConLissajous(IConsole::IResult *pResult, void *pUserData)
 {
 	CGameContext *pSelf = (CGameContext *)pUserData;
@@ -2108,7 +2094,6 @@ void CGameContext::RegisterFoxNetCommands()
 	Console()->Register("c_hookpower", "?i[power] ?v[id]", CFGFLAG_SERVER, ConHookPower, this, "Sets hook power for player (id)");
 
 	Console()->Register("c_staff_ind", "?v[id]", CFGFLAG_SERVER, ConStaffInd, this, "Gives a player (id) a Staff Indicator");
-	Console()->Register("c_pickuppet", "?v[id]", CFGFLAG_SERVER, ConSetPickupPet, this, "Gives player (id) a pet");
 	Console()->Register("c_lissajous", "?v[id]", CFGFLAG_SERVER, ConLissajous, this, "Gives player (id) a lissajous figure");
 	Console()->Register("c_halo", "?v[id]", CFGFLAG_SERVER, ConHalo, this, "Gives player (id) a halo");
 

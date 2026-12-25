@@ -152,7 +152,6 @@ Standalone command relay build and deployment: [docs/command-relay.md](docs/comm
 |c_inverse_aim|
 |c_heart_hat|
 |c_hookpower|
-|c_pickuppet|
 |c_star_trail|
 |c_dot_trail|
 |c_rainbow_body|

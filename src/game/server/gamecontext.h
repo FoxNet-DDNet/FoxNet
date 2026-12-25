@@ -947,7 +947,6 @@ private:
 	static void ConSetEmoticonGun(IConsole::IResult *pResult, void *pUserData);
 
 	static void ConStaffInd(IConsole::IResult *pResult, void *pUserData);
-	static void ConSetPickupPet(IConsole::IResult *pResult, void *pUserData);
 	static void ConLissajous(IConsole::IResult *pResult, void *pUserData);
 	static void ConHalo(IConsole::IResult *pResult, void *pUserData);
 
