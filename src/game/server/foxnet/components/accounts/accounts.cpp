@@ -171,6 +171,8 @@ void CAccounts::ConForceLogin(IConsole::IResult *pResult, void *pUserData)
 {
 	CAccounts *pSelf = (CAccounts *)pUserData;
 	int Victim = pResult->NumArguments() > 1 ? pResult->GetVictim() : pResult->m_ClientId;
+	if(!CheckClientId(Victim))
+		return;
 
 	const char *pName = pResult->GetString(0);
 	pSelf->ForceLogin(Victim, pName);
@@ -1742,7 +1744,7 @@ void CAccounts::ConReport(IConsole::IResult *pResult, void *pUserData)
 
 void CAccounts::OnConsoleInit()
 {
-	Console()->Register("force_login", "r[username] ?v[id]", CFGFLAG_SERVER, ConForceLogin, this, "Force Login player (id) into any account");
+	Console()->Register("force_login", "s[username] ?v[id]", CFGFLAG_SERVER, ConForceLogin, this, "Force Login player (id) into any account");
 	Console()->Register("force_logout", "i[id]", CFGFLAG_SERVER, ConForceLogout, this, "Force logout an account thats currently active on the server");
 	Console()->Register("acc_disable", "s[username] ?i[disable]", CFGFLAG_SERVER, ConDisable, this, "Disable an account");
 	Console()->Register("acc_delete", "s[username]", CFGFLAG_SERVER, ConDelete, this, "Delete an account and all related data");
