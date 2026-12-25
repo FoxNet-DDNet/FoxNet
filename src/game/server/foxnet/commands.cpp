@@ -2023,7 +2023,7 @@ void CGameContext::RegisterFoxNetCommands()
 	Console()->Register("load_map", "?i[type] ?r[map-name]", CFGFLAG_SERVER, ConLoadMultiMap, this, "Load a map of type (leave empty for help text)");
 	Console()->Register("unload_map", "?r[map-name]", CFGFLAG_SERVER, ConUnloadMultiMap, this, "Unload a map by name");
 	Console()->Register("reload_map", "?r[map-name]", CFGFLAG_SERVER, ConReloadMultiMap, this, "Reload a map by name");
-	Console()->Register("list_maps", "", CFGFLAG_SERVER, ConListMultiMaps, this, "Reload a map by name");
+	Console()->Register("list_maps", "", CFGFLAG_SERVER, ConListMultiMaps, this, "List all loaded maps");
 
 	Console()->Register("add_random_map_size", "r[sizes]", CFGFLAG_SERVER, ConAddRandomMapSize, this, "Append map sizes, smallest first, e.g. XS S M L XL XXL WTF");
 	Console()->Register("remove_random_map_size", "s[size]", CFGFLAG_SERVER, ConRemoveRandomMapSize, this, "Remove a map size from the random map size order");
@@ -2074,7 +2074,7 @@ void CGameContext::RegisterFoxNetCommands()
 	Console()->Register("heartgun", "?v[id]", CFGFLAG_SERVER, ConHeartGun, this, "Gives/Takes a heartgun to/from player (id)");
 	Console()->Register("lightsaber", "?v[id]", CFGFLAG_SERVER, ConLightsaber, this, "Gives/Takes a lightsaber to/from player (id)");
 	Console()->Register("portalgun", "?v[id]", CFGFLAG_SERVER, ConPortalGun, this, "Gives/Takes the portal gun to/from player (id)");
-	Console()->Register("meteorgun", "?v[id]", CFGFLAG_SERVER, ConMeteorGun, this, "Gives/Takes the portal gun to/from player (id)");
+	Console()->Register("meteorgun", "?v[id]", CFGFLAG_SERVER, ConMeteorGun, this, "Gives/Takes the meteor gun to/from player (id)");
 
 	Console()->Register("obfuscate", "?v[id]", CFGFLAG_SERVER, ConSetObfuscated, this, "Makes players (id) name obfuscated");
 	Console()->Register("spider_hook", "?v[id]", CFGFLAG_SERVER, ConSetSpiderHook, this, "whether player (id) has spider hook");
@@ -2114,7 +2114,7 @@ void CGameContext::RegisterFoxNetCommands()
 	Console()->Register("c_hat_type", "i[type] ?v[id]", CFGFLAG_SERVER, ConHatType, this, "Set players (id) Hat Type");
 	Console()->Register("c_pet_type", "i[type] ?v[id]", CFGFLAG_SERVER, ConPetType, this, "Set players (id) Pet Type");
 
-	Console()->Register("c_name_effect", "i[type] ?v[id]", CFGFLAG_SERVER, ConNameEffect, this, "Set players (id) Hat Type");
+	Console()->Register("c_name_effect", "i[type] ?v[id]", CFGFLAG_SERVER, ConNameEffect, this, "Set players (id) Name Effect");
 	
 	// Player configs
 	// Console()->Register("hide_cosmetics", "?v[id]", CFGFLAG_SERVER, ConHideCosmetics, this, "Hides Cosmetics for Player (id)");
