@@ -273,6 +273,8 @@ Names of groups that turn their quads into a minigame:
 |set_extra_ping|Set a players extra ping|
 |set_ability|Set a players ability (0 = None, 1 = Telekinesis, 2 = Firework, 3 = Meteor)|
 |set_tune_override|Set a players tune override|
+|tune_player|Change a single tuning for a player until they die|
+|tune_player_reset|Reset all tunings changed with tune_player|
 |ignore_gamelayer|Makes a player able to go beyond the kill border|
 |invisible|Hides a players character from everyone|
 |vanish|Make a player seem offline|

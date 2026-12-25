@@ -317,9 +317,6 @@ public:
 	// <FoxNet
 	int m_MultiMapIdx;
 
-	CTuningParams m_FakeTuning;
-	bool m_FakeTuned;
-
 	bool m_Passive;
 
 	bool m_Collidable;

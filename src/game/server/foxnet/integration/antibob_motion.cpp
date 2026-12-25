@@ -83,7 +83,7 @@ extern "C" bool AntibobMotionStateV1(int ClientId, CAntibobMotionStateV1 *pState
 		pCharacter->GetPlayer()->m_SpiderHook ||
 		Core.HookedPlayer() >= 0 || !Core.m_AttachedPlayers.empty() || Core.m_HookedQuadId >= 0)
 		pState->m_Flags |= ANTIBOB_MOTION_SPECIAL;
-	const CTuningParams &Tuning = Core.m_FakeTuned ? Core.m_FakeTuning : Core.m_Tuning;
+	const CTuningParams &Tuning = Core.m_Tuning;
 	pState->m_TuningHash = 2166136261u;
 	for(int i = 0; i < CTuningParams::Num(); ++i)
 	{
@@ -154,7 +154,7 @@ extern "C" bool AntibobMotionForecastV1(int ClientId, const CAntibobMotionInputV
 		{
 			const vec2 Dir = Core.m_HookState == HOOK_IDLE ? normalize(vec2(Core.m_Input.m_TargetX, Core.m_Input.m_TargetY)) : Core.m_HookDir;
 			const vec2 From = Core.m_HookState == HOOK_IDLE ? Core.m_Pos + Dir * CCharacterCore::PhysicalSize() * 1.5f : Core.m_HookPos;
-			const CTuningParams &Tuning = Core.m_FakeTuned ? Core.m_FakeTuning : Core.m_Tuning;
+			const CTuningParams &Tuning = Core.m_Tuning;
 			int Tele = 0;
 			if(pCollision->IntersectLineTeleHook(From, From + Dir * Tuning.m_HookFireSpeed, nullptr, nullptr, &Tele) == TILE_TELEINHOOK)
 				return false;

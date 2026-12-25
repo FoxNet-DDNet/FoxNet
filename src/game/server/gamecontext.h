@@ -978,6 +978,8 @@ private:
 	static void ConSetCollidable(IConsole::IResult *pResult, void *pUserData);
 
 	static void ConSetTuneOverride(IConsole::IResult *pResult, void *pUserData);
+	static void ConTunePlayer(IConsole::IResult *pResult, void *pUserData);
+	static void ConTunePlayerReset(IConsole::IResult *pResult, void *pUserData);
 
 	static void ConTelekinesisImmunity(IConsole::IResult *pResult, void *pUserData);
 
@@ -1107,8 +1109,6 @@ public:
 
 	void UnsetTelekinesis(int ClientId) const;
 
-	bool SendFakeTuningParams(int ClientId, const CTuningParams &FakeTuning, bool RealTune = false);
-	bool ResetFakeTunes(int ClientId, int Zone);
 
 	void OnLogin(int ClientId);
 	void OnLogout(int ClientId);

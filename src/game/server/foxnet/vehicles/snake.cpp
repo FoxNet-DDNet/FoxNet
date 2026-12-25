@@ -37,6 +37,23 @@ vec2 RoundPos(vec2 Pos)
 	return Pos;
 }
 
+static void SetSnakeTunes(CCharacter *pChr)
+{
+	for(const auto pParam : {
+		    &CTuningParams::m_Gravity,
+		    &CTuningParams::m_HookFireSpeed,
+		    &CTuningParams::m_HookDragAccel,
+		    &CTuningParams::m_HookDragSpeed,
+		    &CTuningParams::m_GroundControlSpeed,
+		    &CTuningParams::m_GroundJumpImpulse,
+		    &CTuningParams::m_GroundControlAccel,
+		    &CTuningParams::m_AirControlSpeed,
+		    &CTuningParams::m_AirJumpImpulse,
+		    &CTuningParams::m_AirControlAccel,
+	    })
+		pChr->SetTune(ETuneSource::Snake, pParam, 0.0f);
+}
+
 bool CSnake::SetActive(bool Active)
 {
 	if(m_Active == Active || (Active && m_pCharacter->m_InSnake))
@@ -44,8 +61,6 @@ bool CSnake::SetActive(bool Active)
 
 	m_Active = Active;
 	Reset();
-
-	int Zone = m_pCharacter->GetOverriddenTuneZone();
 
 	if(m_Active)
 	{
@@ -62,22 +77,7 @@ bool CSnake::SetActive(bool Active)
 		if(m_pCharacter->m_Ufo.Active())
 			m_pCharacter->m_Ufo.Reset();
 
-		size_t MultiMapIdx = m_pCharacter->MultiMapIdx();
-
-		CTuningParams FakeTuning = Zone > 0 ? GameServer()->TuningList(MultiMapIdx)[Zone] : *GameServer()->GlobalTuning(MultiMapIdx);
-
-		FakeTuning.m_Gravity = 0.0f;
-		FakeTuning.m_HookFireSpeed = 0.0f;
-		FakeTuning.m_HookDragAccel = 0.f;
-		FakeTuning.m_HookDragSpeed = 0.f;
-		FakeTuning.m_GroundControlSpeed = 0.f;
-		FakeTuning.m_GroundJumpImpulse = 0.f;
-		FakeTuning.m_GroundControlAccel = 0.f;
-		FakeTuning.m_AirControlSpeed = 0.f;
-		FakeTuning.m_AirJumpImpulse = 0.f;
-		FakeTuning.m_AirControlAccel = 0.f;
-
-		GameServer()->SendFakeTuningParams(m_pCharacter->GetPlayer()->GetCid(), FakeTuning);
+		SetSnakeTunes(m_pCharacter);
 	}
 	else
 	{
@@ -85,9 +85,9 @@ bool CSnake::SetActive(bool Active)
 		for(unsigned int i = 0; i < m_vSnake.size(); i++)
 		{
 			m_vSnake[i].m_pChr->m_InSnake = false;
-			GameServer()->ResetFakeTunes(i, m_vSnake[i].m_pChr->GetOverriddenTuneZone());
+			m_vSnake[i].m_pChr->ResetTunes(ETuneSource::Snake);
 		}
-		GameServer()->ResetFakeTunes(m_pCharacter->GetPlayer()->GetCid(), Zone);
+		m_pCharacter->ResetTunes(ETuneSource::Snake);
 
 		m_vSnake.clear();
 	}
@@ -193,25 +193,9 @@ void CSnake::AddNewTees()
 			m_vSnake.push_back(Data);
 
 			pChr->m_InSnake = true;
-			GameServer()->SendTuningParams(i, pChr->m_TuneZone);
 			GameServer()->UnsetTelekinesis(pChr->GetPlayer()->GetCid());
 
-			int Zone = m_pCharacter->GetOverriddenTuneZone();
-			size_t MultiMapIdx = m_pCharacter->MultiMapIdx();
-			CTuningParams FakeTuning = Zone > 0 ? GameServer()->TuningList(MultiMapIdx)[Zone] : *GameServer()->GlobalTuning(MultiMapIdx);
-
-			FakeTuning.m_Gravity = 0.0f;
-			FakeTuning.m_HookFireSpeed = 0.0f;
-			FakeTuning.m_HookDragAccel = 0.f;
-			FakeTuning.m_HookDragSpeed = 0.f;
-			FakeTuning.m_GroundControlSpeed = 0.f;
-			FakeTuning.m_GroundJumpImpulse = 0.f;
-			FakeTuning.m_GroundControlAccel = 0.f;
-			FakeTuning.m_AirControlSpeed = 0.f;
-			FakeTuning.m_AirJumpImpulse = 0.f;
-			FakeTuning.m_AirControlAccel = 0.f;
-
-			GameServer()->SendFakeTuningParams(i, FakeTuning);
+			SetSnakeTunes(pChr);
 		}
 	}
 }

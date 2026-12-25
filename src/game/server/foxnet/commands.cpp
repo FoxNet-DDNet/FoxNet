@@ -857,6 +857,37 @@ void CGameContext::ConSetTuneOverride(IConsole::IResult *pResult, void *pUserDat
 	pChr->SetTuneOverride(pResult->GetInteger(0));
 }
 
+void CGameContext::ConTunePlayer(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameContext *pSelf = (CGameContext *)pUserData;
+	int Victim = pResult->NumArguments() > 2 ? pResult->GetVictim() : pResult->m_ClientId;
+
+	CCharacter *pChr = pSelf->GetPlayerChar(Victim);
+	if(!pChr)
+		return;
+
+	const int Index = CTuneOverrides::IndexOf(pResult->GetString(0));
+	if(Index < 0)
+		log_info("tuning", "No such tuning parameter: %s", pResult->GetString(0));
+	else if(!pChr->SetTune(ETuneSource::Console, Index, pResult->GetFloat(1)))
+		log_info("tuning", "%s can't be changed per player, use tune zones", CTuningParams::Name(Index));
+	else
+		log_info("tuning", "%s changed to %.2f for player %s", CTuningParams::Name(Index), pResult->GetFloat(1), pSelf->Server()->ClientName(Victim));
+}
+
+void CGameContext::ConTunePlayerReset(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameContext *pSelf = (CGameContext *)pUserData;
+	int Victim = pResult->NumArguments() > 0 ? pResult->GetVictim() : pResult->m_ClientId;
+
+	CCharacter *pChr = pSelf->GetPlayerChar(Victim);
+	if(!pChr)
+		return;
+
+	pChr->ResetTunes(ETuneSource::Console);
+	log_info("tuning", "Reset tunings of player %s", pSelf->Server()->ClientName(Victim));
+}
+
 void CGameContext::ConTelekinesisImmunity(IConsole::IResult *pResult, void *pUserData)
 {
 	CGameContext *pSelf = (CGameContext *)pUserData;
@@ -2067,6 +2098,8 @@ void CGameContext::RegisterFoxNetCommands()
 	Console()->Register("collidable", "?v[id]", CFGFLAG_SERVER, ConSetCollidable, this, "whether player (id) can collide with others");
 
 	Console()->Register("set_tune_override", "i[zone] ?v[id]", CFGFLAG_SERVER, ConSetTuneOverride, this, "Sets the tune override for the player (id)");
+	Console()->Register("tune_player", "s[tuning] f[value] ?v[id]", CFGFLAG_SERVER, ConTunePlayer, this, "Changes a single tuning for the player (id) until they die");
+	Console()->Register("tune_player_reset", "?v[id]", CFGFLAG_SERVER, ConTunePlayerReset, this, "Resets all tunings changed with tune_player for the player (id)");
 
 	Console()->Register("telekinesis_immunity", "?v[id]", CFGFLAG_SERVER, ConTelekinesisImmunity, this, "Makes player (id) immunte to telekinesis");
 

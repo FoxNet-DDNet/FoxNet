@@ -213,9 +213,7 @@ void CCharacterCore::Reset()
 
 void CCharacterCore::Tick(bool UseInput, bool DoDeferredTick)
 {
-	// <FoxNet
-	const CTuningParams &Tuning = m_FakeTuned ? m_FakeTuning : m_Tuning;
-	// FoxNet>
+	const CTuningParams &Tuning = m_Tuning;
 
 	m_MoveRestrictions = m_pCollision->GetMoveRestrictions(UseInput ? IsSwitchActiveCb : nullptr, this, m_Pos);
 	m_TriggeredEvents = 0;
@@ -541,9 +539,7 @@ void CCharacterCore::TickDeferred()
 {
 	if(m_pWorld)
 	{
-		// <FoxNet
-		const CTuningParams &Tuning = m_FakeTuned ? m_FakeTuning : m_Tuning;
-		// FoxNet>
+		const CTuningParams &Tuning = m_Tuning;
 		for(int i = 0; i < MAX_CLIENTS; i++)
 		{
 			CCharacterCore *pCharCore = m_pWorld->m_apCharacters[i];
@@ -627,8 +623,8 @@ void CCharacterCore::Move()
 {
 	// <FoxNet
 	m_PrevVel = m_Vel; // why here??
-	const CTuningParams &Tuning = m_FakeTuned ? m_FakeTuning : m_Tuning;
 	// FoxNet>
+	const CTuningParams &Tuning = m_Tuning;
 
 	float RampValue = VelocityRamp(length(m_Vel) * 50, Tuning.m_VelrampStart, Tuning.m_VelrampRange, Tuning.m_VelrampCurvature);
 

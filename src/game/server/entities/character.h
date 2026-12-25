@@ -7,6 +7,7 @@
 #include <game/race_state.h>
 #include <game/server/entity.h>
 #include <game/server/foxnet/components/accounts/accounts.h>
+#include <game/server/foxnet/tune_overrides.h>
 #include <game/server/foxnet/vehicles/snake.h>
 #include <game/server/foxnet/vehicles/ufo.h>
 #include <game/server/save.h>
@@ -271,6 +272,10 @@ public:
 	int m_TuneZoneOld;
 	// <FoxNet
 	int m_TuneZoneOverride;
+	CTuneOverrides m_TuneOverrides;
+	CTuningParams m_OverriddenTuning;
+	bool m_TuneOverridesChanged = false;
+	void OnTuneOverridesChanged();
 	// FoxNet>
 	int m_PainSoundTimer;
 	int m_LastMove;
@@ -345,12 +350,21 @@ public:
 
 	CSaveTee &GetLastRescueTeeRef(int Mode = RESCUEMODE_AUTO) { return m_aRescueTee[Mode]; }
 	CTuningParams *GetTuning(int Zone) { return &TuningList()[Zone]; }
-	CTuningParams *GetCurrentTuning() { return GetTuning(GetOverriddenTuneZone()); }
+	const CTuningParams *GetCurrentTuning(); // FoxNet: includes the tune overrides
 
 	// <FoxNet
 	CAccountSession *Acc();
 	void OnDie(int Killer, int Weapon, bool SendKillMsg);
 	void SetTuneOverride(int pZone);
+
+	// Overrides single tunings for this character on top of the current tune zone, the client is updated automatically
+	bool SetTune(ETuneSource Source, int Index, float Value, ETuneOp Op = ETuneOp::Set);
+	bool SetTune(ETuneSource Source, CTuneParam CTuningParams::*pParam, float Value) { return SetTune(Source, CTuneOverrides::IndexOf(pParam), Value); }
+	bool ScaleTune(ETuneSource Source, CTuneParam CTuningParams::*pParam, float Factor) { return SetTune(Source, CTuneOverrides::IndexOf(pParam), Factor, ETuneOp::Scale); }
+	void ResetTune(ETuneSource Source, int Index);
+	void ResetTune(ETuneSource Source, CTuneParam CTuningParams::*pParam) { ResetTune(Source, CTuneOverrides::IndexOf(pParam)); }
+	void ResetTunes(ETuneSource Source);
+	void ApplyTuneOverrides(CTuningParams *pTuning) const { m_TuneOverrides.Apply(pTuning); }
 
 	CClientMask CosmeticMask(EItemType Type);
 	CClientMask OppositeCosmeticMask(EItemType Type);
@@ -367,8 +381,6 @@ public:
 
 	CVUfo m_Ufo;
 	void SetUfo(bool Set);
-
-	void SetFakeTuned(bool Active, std::optional<const CTuningParams> Tuning = std::nullopt);
 
 	void SetPassive(bool Active);
 	void SetHittable(bool Active);

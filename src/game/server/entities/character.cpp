@@ -1472,7 +1472,7 @@ void CCharacter::SnapCharacter(int SnappingClient, int MapId)
 		if(Faketuning != m_NeededFaketuning)
 		{
 			m_NeededFaketuning = Faketuning;
-			GameServer()->SendTuningParams(m_pPlayer->GetCid(), m_TuneZone); // update tunings
+			GameServer()->SendTuningParams(m_pPlayer->GetCid(), GetOverriddenTuneZone()); // update tunings
 		}
 	}
 
@@ -2652,10 +2652,12 @@ void CCharacter::HandleTuneLayer()
 		m_TuneZone = 0;
 	}
 
-	if(m_TuneZoneOverride != -1)
-		m_Core.m_Tuning = TuningList()[m_TuneZoneOverride];
-	else
-		m_Core.m_Tuning = TuningList()[m_TuneZone]; // throw tunings from specific zone into gamecore
+	m_Core.m_Tuning = *GetCurrentTuning(); // throw tunings from specific zone into gamecore
+	if(m_TuneOverridesChanged)
+	{
+		m_TuneOverridesChanged = false;
+		GameServer()->SendTuningParams(m_pPlayer->GetCid(), GetOverriddenTuneZone());
+	}
 	// FoxNet>
 	if(m_TuneZone != m_TuneZoneOld) // don't send tunigs all the time
 	{
@@ -3574,12 +3576,42 @@ int CCharacter::GetPowerHooked()
 	return pHooker->GetPlayer()->Cosmetics()->m_HookPower;
 }
 
-void CCharacter::SetFakeTuned(bool Active, std::optional<const CTuningParams> Tuning)
+const CTuningParams *CCharacter::GetCurrentTuning()
 {
-	m_Core.m_FakeTuned = Active;
+	const CTuningParams *pZoneTuning = GetTuning(GetOverriddenTuneZone());
+	if(m_TuneOverrides.Empty())
+		return pZoneTuning;
 
-	if(Tuning.has_value())
-		m_Core.m_FakeTuning = Tuning.value();
+	m_OverriddenTuning = *pZoneTuning;
+	m_TuneOverrides.Apply(&m_OverriddenTuning);
+	return &m_OverriddenTuning;
+}
+
+bool CCharacter::SetTune(ETuneSource Source, int Index, float Value, ETuneOp Op)
+{
+	if(!CTuneOverrides::IsSupported(Index))
+		return false;
+	if(m_TuneOverrides.Set(Source, Index, Op, Value))
+		OnTuneOverridesChanged();
+	return true;
+}
+
+void CCharacter::ResetTune(ETuneSource Source, int Index)
+{
+	if(m_TuneOverrides.Reset(Source, Index))
+		OnTuneOverridesChanged();
+}
+
+void CCharacter::ResetTunes(ETuneSource Source)
+{
+	if(m_TuneOverrides.Reset(Source))
+		OnTuneOverridesChanged();
+}
+
+void CCharacter::OnTuneOverridesChanged()
+{
+	m_Core.m_Tuning = *GetCurrentTuning();
+	m_TuneOverridesChanged = true; // sent once in the next tick
 }
 
 void CCharacter::SetUfo(bool Set)

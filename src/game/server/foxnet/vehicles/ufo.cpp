@@ -59,27 +59,21 @@ void CVUfo::SetActive(bool Active)
 
 	m_pCharacter->SetPosition(m_pCharacter->m_Pos);
 
-	int Zone = m_pCharacter->GetOverriddenTuneZone();
-	size_t MultiMapIdx = m_pCharacter->MultiMapIdx();
-	CTuningParams FakeTuning = Zone > 0 ? GameServer()->TuningList(MultiMapIdx)[Zone] : *GameServer()->GlobalTuning(MultiMapIdx);
-
 	if(m_pCharacter->m_Snake.Active())
 		m_pCharacter->m_Snake.SetActive(false);
 
-	FakeTuning.m_Gravity = 0.0f;
-	FakeTuning.m_GroundControlSpeed = 0.f;
-	FakeTuning.m_GroundJumpImpulse = 0.f;
-	FakeTuning.m_GroundControlAccel = 0.f;
-	FakeTuning.m_AirControlSpeed = 0.f;
-	FakeTuning.m_AirJumpImpulse = 0.f;
-	FakeTuning.m_AirControlAccel = 0.f;
+	m_pCharacter->SetTune(ETuneSource::Ufo, &CTuningParams::m_Gravity, 0.0f);
+	m_pCharacter->SetTune(ETuneSource::Ufo, &CTuningParams::m_GroundControlSpeed, 0.0f);
+	m_pCharacter->SetTune(ETuneSource::Ufo, &CTuningParams::m_GroundJumpImpulse, 0.0f);
+	m_pCharacter->SetTune(ETuneSource::Ufo, &CTuningParams::m_GroundControlAccel, 0.0f);
+	m_pCharacter->SetTune(ETuneSource::Ufo, &CTuningParams::m_AirControlSpeed, 0.0f);
+	m_pCharacter->SetTune(ETuneSource::Ufo, &CTuningParams::m_AirJumpImpulse, 0.0f);
+	m_pCharacter->SetTune(ETuneSource::Ufo, &CTuningParams::m_AirControlAccel, 0.0f);
 	// ufo applies its own friction on both axes
-	FakeTuning.m_GroundFriction = 1.0f;
-	FakeTuning.m_AirFriction = 1.0f;
+	m_pCharacter->SetTune(ETuneSource::Ufo, &CTuningParams::m_GroundFriction, 1.0f);
+	m_pCharacter->SetTune(ETuneSource::Ufo, &CTuningParams::m_AirFriction, 1.0f);
 	// velramp only slows x
-	FakeTuning.m_VelrampStart = 100000.0f;
-
-	GameServer()->SendFakeTuningParams(m_pCharacter->GetPlayer()->GetCid(), FakeTuning, true);
+	m_pCharacter->SetTune(ETuneSource::Ufo, &CTuningParams::m_VelrampStart, 100000.0f);
 
 	m_ThrustVel = m_pCharacter->Core()->m_Vel;
 	m_PushVel = vec2(0, 0);
@@ -107,10 +101,7 @@ void CVUfo::Reset()
 		}
 	}
 
-	int Zone = m_pCharacter->GetOverriddenTuneZone();
-
-	if(m_pCharacter->Core()->m_FakeTuned)
-		GameServer()->ResetFakeTunes(m_pCharacter->GetPlayer()->GetCid(), Zone);
+	m_pCharacter->ResetTunes(ETuneSource::Ufo);
 
 	m_Active = false;
 }

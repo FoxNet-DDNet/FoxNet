@@ -827,37 +827,6 @@ void CGameContext::UnsetTelekinesis(int ClientId) const
 	}
 }
 
-bool CGameContext::SendFakeTuningParams(int ClientId, const CTuningParams &FakeTuning, bool RealTune)
-{
-	if(ClientId < 0 || ClientId >= Server()->MaxClients() || !GetPlayerChar(ClientId))
-		return false;
-
-	CMsgPacker Msg(NETMSGTYPE_SV_TUNEPARAMS);
-	for(unsigned i = 0; i < sizeof(FakeTuning) / sizeof(int); i++)
-	{
-		Msg.AddInt(((int *)&FakeTuning)[i]);
-	}
-
-	Server()->SendMsg(&Msg, MSGFLAG_VITAL, ClientId);
-
-	if(RealTune)
-		GetPlayerChar(ClientId)->SetFakeTuned(true, FakeTuning);
-	else
-		GetPlayerChar(ClientId)->SetFakeTuned(true);
-
-	return true;
-}
-
-bool CGameContext::ResetFakeTunes(int ClientId, int Zone)
-{
-	if(ClientId < 0 || ClientId >= Server()->MaxClients() || !GetPlayerChar(ClientId))
-		return false;
-
-	GetPlayerChar(ClientId)->SetFakeTuned(false);
-	SendTuningParams(ClientId, Zone);
-	return true;
-}
-
 CClientMask CGameContext::DistractionMask()
 {
 	CClientMask Mask = CClientMask().set();
@@ -1245,7 +1214,7 @@ void CGameContext::OnHammerHit(CCharacter *pChr, vec2 StartPos, float HammerStre
 	if(Hits != 0)
 	{
 		CreateHammerHit(StartPos, Mask); // Could get loud so we do it here
-		float FireDelay = pChr->GetTuning(pChr->GetOverriddenTuneZone())->m_HammerHitFireDelay;
+		float FireDelay = pChr->GetCurrentTuning()->m_HammerHitFireDelay;
 		pChr->SetReloadTimer(FireDelay * Server()->TickSpeed() / 1000);
 	}
 }
