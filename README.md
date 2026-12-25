@@ -98,7 +98,6 @@ Everything FoxNet adds on top of DDNet.
 |sv_cosmetics|Whether to allow cosmetics or not|
 |sv_cosmetic_limit|How many cosmetics a player can have at a time|
 |sv_experimental_prediction|Uses the clients ping to nudge cosmetics to the correct position|
-|sv_corrupt_pickup_pet|Makes the pickup pet use an invalid pickup type, use c_pet_type 2 and try it :)|
 |sv_lissajous_a|Use c_lissajous and try some combinations|
 |sv_lissajous_b|Use c_lissajous and try some combinations|
 

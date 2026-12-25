@@ -244,8 +244,6 @@ void CPickupPet::Snap(int SnappingClient)
 		return;
 
 	int Type = (Server()->Tick() / Server()->TickSpeed()) % 2 ? POWERUP_ARMOR : POWERUP_HEALTH;
-	if(g_Config.m_SvCorruptPickupPet)
-		Type = NUM_POWERUPS;
 
 	SnapCosmeticPickupPos(SnappingClient, SnapId.value(), PICKUPFLAG_NO_PREDICT, m_Owner, m_Pos, Type, 0);
 }
