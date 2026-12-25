@@ -210,37 +210,6 @@ const constexpr int TextHeight = 7;
 const constexpr int TextHoldTicks = 100;
 const constexpr int TextLayTicks = 2;
 
-// Screensaver board in cells, rolled per run along with everything else about how it looks
-const constexpr int StarWidthMin = 11;
-const constexpr int StarWidthMax = 15;
-const constexpr int StarHeightMin = 7;
-const constexpr int StarHeightMax = 11;
-// Pixels on the board, never fewer than the body draws
-const constexpr int StarCountMin = 8;
-// Rays and the pinwheel crawl out of the middle and keep picking up speed, with a little of their own on top
-const constexpr float StarBaseSpeedMin = 0.3f;
-const constexpr float StarBaseSpeedMax = 0.8f;
-const constexpr float StarAccelMin = 0.035f;
-const constexpr float StarAccelMax = 0.07f;
-const constexpr float StarJitterMin = 0.85f;
-const constexpr float StarJitterMax = 1.15f;
-// Degrees a pinwheel arm curves per tick, either way round
-const constexpr float StarSpinMin = 1.5f;
-const constexpr float StarSpinMax = 4.0f;
-// Bounce runs at one steady speed, on a heading kept off the axes so it never slides along an edge
-const constexpr float StarBounceSpeedMin = 2.0f;
-const constexpr float StarBounceSpeedMax = 3.5f;
-const constexpr float StarBounceMinAngle = 0.35f;
-// Rain drops fall at their own speeds, all slanted the same way
-const constexpr float StarRainSpeedMin = 1.5f;
-const constexpr float StarRainSpeedMax = 4.0f;
-const constexpr float StarDriftMax = 0.3f;
-// Ticks between pixels coming in at the start
-const constexpr int StarLaunchTicksMin = 2;
-const constexpr int StarLaunchTicksMax = 6;
-const constexpr float StarPlaySecondsMin = 5.0f;
-const constexpr float StarPlaySecondsMax = 9.0f;
-
 // Tetris board in cells. The stack draws with wall ids, so it ends once another piece could run out of them
 const constexpr int TetrisWidth = 6;
 const constexpr int TetrisHeight = 11;
@@ -971,8 +940,6 @@ void CPixelPet::StartAnim(const vec2 &OwnerPos)
 		m_AreaSize = ivec2(LifeWidth, LifeHeight);
 	else if(m_Anim == EIdleAnim::Text)
 		m_AreaSize = ivec2(TextWidth, TextHeight);
-	else if(m_Anim == EIdleAnim::Stars)
-		RollStars();
 	else if(m_Anim == EIdleAnim::Tetris)
 		m_AreaSize = ivec2(TetrisWidth, TetrisHeight);
 	else if(m_Anim == EIdleAnim::Clock)
@@ -1020,12 +987,6 @@ void CPixelPet::BeginAnim()
 	else if(m_Anim == EIdleAnim::Text)
 	{
 		SeedText();
-	}
-	else if(m_Anim == EIdleAnim::Stars)
-	{
-		static_assert(NormalLength <= StarCountMin && StarCount - NormalLength <= MaxExtras);
-		m_StarsLaunched = 0;
-		m_Bricks = 0;
 	}
 	else if(m_Anim == EIdleAnim::Tetris)
 	{
@@ -1155,10 +1116,8 @@ void CPixelPet::TickAnim(const vec2 &OwnerPos)
 		TickTetris();
 	else if(m_Anim == EIdleAnim::Clock)
 		TickClock();
-	else if(m_Anim == EIdleAnim::Swarm)
-		TickSwarm(OwnerPos);
 	else
-		TickStars();
+		TickSwarm(OwnerPos);
 }
 
 // Ends pong or brick blaster, everything heads for the middle and turns back into a snake
@@ -1892,150 +1851,6 @@ void CPixelPet::TickText()
 	}
 
 	if(m_AnimTicks >= TextHoldTicks)
-		EndAnim();
-}
-
-// Picks the screensaver and rolls the board, the speeds and the timings it runs with
-void CPixelPet::RollStars()
-{
-	const int Modes = (int)EStarMode::NUM;
-	if(m_LastStarMode == EStarMode::NUM || Modes < 2)
-	{
-		m_StarMode = (EStarMode)(rand() % Modes);
-	}
-	else
-	{
-		// Picks among the others, skipping over the last one
-		int Pick = rand() % (Modes - 1);
-		if(Pick >= (int)m_LastStarMode)
-			Pick++;
-		m_StarMode = (EStarMode)Pick;
-	}
-	m_LastStarMode = m_StarMode;
-
-	m_AreaSize = ivec2(StarWidthMin + rand() % (StarWidthMax - StarWidthMin + 1), StarHeightMin + rand() % (StarHeightMax - StarHeightMin + 1));
-	m_StarsWanted = StarCountMin + rand() % (StarCount - StarCountMin + 1);
-	m_StarLaunchTicks = StarLaunchTicksMin + rand() % (StarLaunchTicksMax - StarLaunchTicksMin + 1);
-	m_StarPlayTicks = random_float(StarPlaySecondsMin, StarPlaySecondsMax) * Server()->TickSpeed();
-	m_StarBaseSpeed = random_float(StarBaseSpeedMin, StarBaseSpeedMax);
-	m_StarAccel = random_float(StarAccelMin, StarAccelMax);
-	m_StarSpin = m_StarMode == EStarMode::Pinwheel ? random_float(StarSpinMin, StarSpinMax) * (rand() % 2 ? 1.0f : -1.0f) : 0.0f;
-	m_StarDrift = m_StarMode == EStarMode::Rain ? random_float(-StarDriftMax, StarDriftMax) : 0.0f;
-}
-
-// Top row cell a drop falls from
-vec2 CPixelPet::RainCell(int Column) const
-{
-	return vec2(m_AreaMin.x + std::clamp(Column, 0, m_AreaSize.x - 1), m_AreaMin.y) * PixelSize;
-}
-
-void CPixelPet::LaunchStar(int Index)
-{
-	if(m_StarMode == EStarMode::Bounce)
-	{
-		// Comes in anywhere on the board, on a heading that leans into both axes
-		m_aStarPos[Index] = vec2(m_AreaMin.x + rand() % m_AreaSize.x, m_AreaMin.y + rand() % m_AreaSize.y) * PixelSize;
-		const float Angle = random_float(StarBounceMinAngle, pi * 0.5f - StarBounceMinAngle);
-		m_aStarDir[Index] = vec2(std::cos(Angle) * (rand() % 2 ? 1.0f : -1.0f), std::sin(Angle) * (rand() % 2 ? 1.0f : -1.0f));
-		m_aStarSpeed[Index] = random_float(StarBounceSpeedMin, StarBounceSpeedMax);
-	}
-	else if(m_StarMode == EStarMode::Rain)
-	{
-		m_aStarPos[Index] = RainCell(rand() % m_AreaSize.x);
-		m_aStarDir[Index] = normalize(vec2(m_StarDrift, 1.0f));
-		m_aStarSpeed[Index] = random_float(StarRainSpeedMin, StarRainSpeedMax);
-	}
-	else
-	{
-		m_aStarPos[Index] = AreaCenter();
-		m_aStarDir[Index] = direction(random_angle());
-		m_aStarSpeed[Index] = random_float(StarJitterMin, StarJitterMax);
-	}
-}
-
-void CPixelPet::MoveStar(int Index)
-{
-	vec2 &Pos = m_aStarPos[Index];
-	vec2 &Dir = m_aStarDir[Index];
-
-	// Reflects off the edges of the board instead of streaming off it
-	if(m_StarMode == EStarMode::Bounce)
-	{
-		const vec2 Min = vec2(m_AreaMin.x, m_AreaMin.y) * PixelSize;
-		const vec2 Max = vec2(m_AreaMin.x + m_AreaSize.x - 1, m_AreaMin.y + m_AreaSize.y - 1) * PixelSize;
-		Pos += Dir * m_aStarSpeed[Index];
-		if(Pos.x < Min.x || Pos.x > Max.x)
-		{
-			Pos.x = std::clamp(Pos.x, Min.x, Max.x);
-			Dir.x = -Dir.x;
-		}
-		if(Pos.y < Min.y || Pos.y > Max.y)
-		{
-			Pos.y = std::clamp(Pos.y, Min.y, Max.y);
-			Dir.y = -Dir.y;
-		}
-		return;
-	}
-
-	if(m_StarMode == EStarMode::Rain)
-		Pos += Dir * m_aStarSpeed[Index];
-	else
-	{
-		// Faster the farther out it is, and the pinwheel bends its heading as it goes
-		Pos += Dir * ((m_StarBaseSpeed + distance(Pos, AreaCenter()) * m_StarAccel) * m_aStarSpeed[Index]);
-		if(m_StarSpin != 0.0f)
-			Dir = rotate(Dir, m_StarSpin);
-	}
-
-	// Off the board, so it comes in again
-	if(!InArea(Pos))
-		LaunchStar(Index);
-}
-
-// Pixels sit on the grid, the body takes the first ones and wall ids the launched rest
-void CPixelPet::SyncStars()
-{
-	m_Bricks = 0;
-	for(int i = 0; i < m_StarsWanted; i++)
-	{
-		const vec2 Cell = SnapToGrid(m_aStarPos[i]);
-		if(i < NormalLength)
-			m_aSnap[i].m_GridPos = Cell;
-		else if(i < m_StarsLaunched)
-		{
-			m_aBrickPos[i - NormalLength] = Cell;
-			m_Bricks |= 1u << (i - NormalLength);
-		}
-	}
-}
-
-void CPixelPet::TickStars()
-{
-	m_HeadPos = AreaCenter();
-
-	// The body pulls together in the middle, every pixel it will need. Rain lines it up along the top instead
-	if(m_Phase == EAnimPhase::Intro)
-	{
-		auto Target = [&](int Index) { return m_StarMode == EStarMode::Rain ? RainCell(Index * m_AreaSize.x / NormalLength) : m_HeadPos; };
-		if(SlideBody(NormalLength, Target, true, SetupStepTicks))
-		{
-			m_Length = NormalLength;
-			for(int i = 0; i < StarCount; i++)
-				m_aStarPos[i] = i < NormalLength ? m_aSnap[i].m_GridPos : m_HeadPos;
-			m_Phase = EAnimPhase::Play;
-			m_AnimTicks = 0;
-		}
-		return;
-	}
-
-	if(m_StarsLaunched < m_StarsWanted && m_AnimTicks % m_StarLaunchTicks == 0)
-		LaunchStar(m_StarsLaunched++);
-
-	for(int i = 0; i < m_StarsLaunched; i++)
-		MoveStar(i);
-	SyncStars();
-
-	if(m_AnimTicks >= m_StarPlayTicks)
 		EndAnim();
 }
 

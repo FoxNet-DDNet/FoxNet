@@ -101,7 +101,6 @@ private:
 		Blaster,
 		Life,
 		Text,
-		Stars,
 		Tetris,
 		Clock,
 		Swarm,
@@ -152,7 +151,7 @@ private:
 	int m_Hits = 0;
 	int m_HitsToEnd = 0;
 
-	// Wall pixels drawn past the body, one bit per slot: blaster bricks, spare life cells, text, stars
+	// Wall pixels drawn past the body, one bit per slot: blaster bricks, spare life cells, text
 	unsigned m_Bricks = 0;
 	// Text pixels laid down so far by the intro
 	int m_BricksShown = 0;
@@ -197,38 +196,6 @@ private:
 	static constexpr int MaxTextCells = NormalLength + MaxExtras;
 	vec2 m_aTextCell[MaxTextCells];
 	int m_TextCount = 0;
-
-	// Screensaver: pixels stream around a board, the body draws the first ones and wall ids the rest
-	enum class EStarMode
-	{
-		// Straight rays out of the middle that speed up toward the edges, like flying past the camera
-		Rays,
-		// The same, curving as they go, so the rays wind out into arms
-		Pinwheel,
-		// Steady pixels reflecting off the board edges
-		Bounce,
-		// Drops falling down the board, each at its own speed
-		Rain,
-		NUM,
-	};
-	static constexpr int StarCount = 16;
-	vec2 m_aStarPos[StarCount];
-	vec2 m_aStarDir[StarCount];
-	// Pixels a tick for bounce and rain, a multiplier on the ramp for the rest
-	float m_aStarSpeed[StarCount];
-	int m_StarsLaunched = 0;
-	EStarMode m_StarMode = EStarMode::Rays;
-	// Never runs the same screensaver twice in a row
-	EStarMode m_LastStarMode = EStarMode::NUM;
-	// Rolled per run, so two goes at the same screensaver still differ
-	int m_StarsWanted = StarCount;
-	int m_StarLaunchTicks = 1;
-	int m_StarPlayTicks = 0;
-	float m_StarBaseSpeed = 0.0f;
-	float m_StarAccel = 0.0f;
-	// Degrees a pinwheel arm curves per tick, and how far rain slants off straight down
-	float m_StarSpin = 0.0f;
-	float m_StarDrift = 0.0f;
 
 	// Cells and game boards of the other pets close by, collected every tick
 	class CNearArea
@@ -291,12 +258,6 @@ private:
 	void TickLife();
 	void SeedText();
 	void TickText();
-	void RollStars();
-	vec2 RainCell(int Column) const;
-	void LaunchStar(int Index);
-	void MoveStar(int Index);
-	void SyncStars();
-	void TickStars();
 	bool PieceFits(int Piece, int Rot, const ivec2 &Pos) const;
 	void RollPiece();
 	bool StartPiece();
