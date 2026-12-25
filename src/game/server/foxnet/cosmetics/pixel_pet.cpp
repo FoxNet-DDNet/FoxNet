@@ -91,8 +91,11 @@ const constexpr float NearPetRange = 1000.0f;
 const constexpr int TakenWeight = 8;
 // Cells it looks out from its spot for a free one to appear on
 const constexpr int AppearSearchCells = 12;
-// Longest it waits for other pets to leave its board before giving up on the game
-const constexpr float BoardWaitSeconds = 3.0f;
+// Longest it takes to get to its board and wait for other pets to leave before giving up on the game
+const constexpr float BoardEnterSeconds = 8.0f;
+// Stuck behind other pets for this long, it walks through them for a moment
+const constexpr float StuckSeconds = 0.75f;
+const constexpr float PassSeconds = 0.5f;
 
 // Roaming time before it picks an idle animation
 const constexpr float AnimAfterMinSeconds = 5.0f;
@@ -602,11 +605,11 @@ void CPixelPet::Tick()
 		m_GrowTo = RoamMinLength + rand() % (NormalLength - RoamMinLength + 1);
 		m_ResizeTicks = random_float(ResizeMinSeconds, ResizeMaxSeconds) * Server()->TickSpeed();
 	}
-	if(m_Anim != EIdleAnim::None && m_Phase == EAnimPhase::Enter && distance(m_aSnap[0].m_GridPos, AreaCenter()) < PixelSize * 1.5f)
+	if(m_Anim != EIdleAnim::None && m_Phase == EAnimPhase::Enter)
 	{
-		if(AreaClear())
+		if(distance(m_aSnap[0].m_GridPos, AreaCenter()) < PixelSize * 1.5f && AreaClear())
 			BeginAnim();
-		else if(++m_AnimTicks > BoardWaitSeconds * Server()->TickSpeed())
+		else if(++m_AnimTicks > BoardEnterSeconds * Server()->TickSpeed())
 			StopAnim();
 	}
 
@@ -662,8 +665,11 @@ void CPixelPet::CollectNearPets(const vec2 &OwnerPos)
 }
 
 // Whether another pet is in the way there
-bool CPixelPet::Taken(const vec2 &Pos) const
+bool CPixelPet::Taken(const vec2 &Pos)
 {
+	if(Server()->Tick() < m_PassUntil)
+		return false;
+
 	const ivec2 Cell = CellOf(Pos);
 	for(const CNearArea &Area : m_vNearAreas)
 	{
@@ -839,8 +845,7 @@ vec2 CPixelPet::PickWaypoint(const vec2 &OwnerPos)
 	for(int i = 0; i < WaypointTries; i++)
 	{
 		const vec2 Offset = vec2(random_float(-IdleBoxHalfWidth, IdleBoxHalfWidth), -random_float(IdleBoxBottom, IdleBoxTop));
-		if(InNearArea(OwnerPos + m_HomeShift + Offset))
-			continue;
+		const bool OnBoard = InNearArea(OwnerPos + m_HomeShift + Offset);
 		const vec2 To = Offset - Rel;
 		const float Dist = length(To);
 
@@ -848,10 +853,10 @@ vec2 CPixelPet::PickWaypoint(const vec2 &OwnerPos)
 		if(Moving && Dist > 0.01f)
 			Turn = std::acos(std::clamp(dot(To / Dist, normalize(m_Vel)), -1.0f, 1.0f));
 
-		if(Dist >= WaypointMinDist && Turn <= WaypointMaxTurn)
+		if(!OnBoard && Dist >= WaypointMinDist && Turn <= WaypointMaxTurn)
 			return Offset;
 
-		const float Score = std::min(Dist, WaypointMinDist) - Turn * 30.0f;
+		const float Score = std::min(Dist, WaypointMinDist) - Turn * 30.0f - (OnBoard ? 1000.0f : 0.0f);
 		if(Score > BestScore)
 		{
 			BestScore = Score;
@@ -2493,11 +2498,14 @@ int CPixelPet::PathStep(const vec2 &Cell, const vec2 (&aDir)[4], bool AreaOnly)
 			for(int x = std::max(From.x - HeadCell.x, -Radius); x < std::min(To.x - HeadCell.x, Radius + 1); x++)
 				aFreeAt[Index(ivec2(x, y))] = std::numeric_limits<int>::max();
 	};
-	for(const CNearArea &Area : m_vNearAreas)
-		if(!Area.m_Inside)
-			Block(Area.m_Min, Area.m_Min + Area.m_Size);
-	for(const ivec2 &Near : m_vNearCells)
-		Block(Near, Near + ivec2(1, 1));
+	if(Server()->Tick() >= m_PassUntil)
+	{
+		for(const CNearArea &Area : m_vNearAreas)
+			if(!Area.m_Inside)
+				Block(Area.m_Min, Area.m_Min + Area.m_Size);
+		for(const ivec2 &Near : m_vNearCells)
+			Block(Near, Near + ivec2(1, 1));
+	}
 
 	ivec2 aStep[4];
 	for(int k = 0; k < 4; k++)
@@ -2631,25 +2639,29 @@ void CPixelPet::StepHead(float Slack)
 		{
 			Pick = PathStep(Cell, aTry);
 
-			// Another pet is on the spot, waits next to it and heads somewhere else if it can
-			if(Pick < 0 && Blocked)
-			{
-				m_HeadPos = Cell;
-				m_Vel = vec2(0.0f, 0.0f);
-				m_StepBudget = 0.0f;
-				m_WaypointTick = 0;
-				m_SwarmAngle += m_SwarmSpin;
-				return;
-			}
-			for(int i = 0; i < 4 && Pick < 0; i++)
+			for(int i = 0; i < 4 && Pick < 0 && !Blocked; i++)
 				if(!Occupied(Cell + aTry[i]))
 					Pick = i;
 			Detour = true;
 		}
 
-		// Boxed in on every side, practically never happens
+		// Another pet is on the spot or it's boxed in, waits there and heads somewhere else if it can
 		if(Pick < 0)
-			break;
+		{
+			m_HeadPos = Cell;
+			m_Vel = vec2(0.0f, 0.0f);
+			m_StepBudget = 0.0f;
+			m_WaypointTick = 0;
+			m_SwarmAngle += m_SwarmSpin;
+			if(Server()->Tick() - m_LastStepTick > StuckSeconds * Server()->TickSpeed())
+			{
+				// Gives up on its board rather than pushing through to it
+				if(m_Anim != EIdleAnim::None && m_Phase == EAnimPhase::Enter)
+					StopAnim();
+				m_PassUntil = Server()->Tick() + PassSeconds * Server()->TickSpeed();
+			}
+			return;
+		}
 
 		Advance(Cell + aTry[Pick]);
 		// The cell the tail just left is where the next pixel shows up, or the tail drops a pixel
@@ -2679,6 +2691,7 @@ void CPixelPet::Advance(const vec2 &Cell)
 		m_aSnap[i].m_GridPos = m_aSnap[i - 1].m_GridPos;
 
 	m_aSnap[0].m_GridPos = Cell;
+	m_LastStepTick = Server()->Tick();
 }
 
 // Body in a straight line back from the head, the hidden trail on its last pixel. No step stacks them all on one cell

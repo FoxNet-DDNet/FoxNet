@@ -241,8 +241,11 @@ private:
 	};
 	std::vector<ivec2> m_vNearCells;
 	std::vector<CNearArea> m_vNearAreas;
+	// Last tick the head moved, and until when it walks through other pets after getting stuck
+	int m_LastStepTick = 0;
+	int m_PassUntil = 0;
 	void CollectNearPets(const vec2 &OwnerPos);
-	bool Taken(const vec2 &Pos) const;
+	bool Taken(const vec2 &Pos);
 	bool InNearArea(const vec2 &Pos) const;
 	bool AreaOverlaps() const;
 	bool AreaClear() const;
