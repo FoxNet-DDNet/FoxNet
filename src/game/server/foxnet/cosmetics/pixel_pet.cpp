@@ -1316,7 +1316,10 @@ bool CPixelPet::SnakeStep(const vec2 &Cell)
 	const vec2 Delta = m_Goal - Cell;
 	const vec2 AlongX = vec2(Delta.x >= 0.0f ? PixelSize : -PixelSize, 0.0f);
 	const vec2 AlongY = vec2(0.0f, Delta.y >= 0.0f ? PixelSize : -PixelSize);
-	const bool PreferX = std::abs(Delta.x) >= std::abs(Delta.y);
+	// Holds its line as long as that's on the way, so it turns once instead of running a staircase
+	const vec2 Heading = Cell - m_aSnap[1].m_GridPos;
+	const bool Straight = dot(Delta, Heading) > 1.0f;
+	const bool PreferX = Straight ? Heading.x != 0.0f : std::abs(Delta.x) >= std::abs(Delta.y);
 	const vec2 aTry[4] = {
 		PreferX ? AlongX : AlongY,
 		PreferX ? AlongY : AlongX,
@@ -2653,6 +2656,9 @@ void CPixelPet::StepHead(float Slack)
 			m_StepBudget = 0.0f;
 			m_WaypointTick = 0;
 			m_SwarmAngle += m_SwarmSpin;
+			// Curled up around its own head after a game, sheds the extra tail until it can get out
+			if(m_Length > m_GrowTo)
+				m_Length--;
 			if(Server()->Tick() - m_LastStepTick > StuckSeconds * Server()->TickSpeed())
 			{
 				// Gives up on its board rather than pushing through to it
