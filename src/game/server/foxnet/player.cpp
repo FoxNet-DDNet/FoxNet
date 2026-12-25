@@ -1090,16 +1090,6 @@ void CPlayer::SetStaffInd(bool Active)
 		new CStaffInd(&GameServer()->m_World, GetCid(), Pos);
 }
 
-void CPlayer::SetPickupPet(bool Active)
-{
-	if(Cosmetics()->m_PickupPet == Active)
-		return;
-	Cosmetics()->m_PickupPet = Active;
-	const vec2 Pos = GetCharacter() ? GetCharacter()->GetPos() : vec2(0, 0);
-	if(Cosmetics()->m_PickupPet && !HasCosmeticEntity(CGameWorld::ENTTYPE_PICKUPPET))
-		m_pPickupPet = new CPickupPet(&GameServer()->m_World, GetCid(), Pos);
-}
-
 void CPlayer::SetLissajous(bool Active)
 {
 	if(Cosmetics()->m_Lissajous == Active)
@@ -1146,8 +1136,10 @@ void CPlayer::SetPetType(EPetType Type)
 		return;
 	Cosmetics()->m_PetType = Type;
 	const vec2 Pos = GetCharacter() ? GetCharacter()->GetPos() : vec2(0, 0);
-	if(Cosmetics()->m_PetType != EPetType::None && !HasCosmeticEntity(CGameWorld::ENTTYPE_PIXEL_PET))
+	if(Type == EPetType::Pixel && !HasCosmeticEntity(CGameWorld::ENTTYPE_PIXEL_PET))
 		new CPixelPet(&GameServer()->m_World, GetCid(), Pos);
+	else if(Type == EPetType::Pickup && !HasCosmeticEntity(CGameWorld::ENTTYPE_PICKUPPET))
+		new CPickupPet(&GameServer()->m_World, GetCid(), Pos);
 }
 // NOLINTEND(clang-analyzer-unix.Malloc)
 

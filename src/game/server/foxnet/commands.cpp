@@ -393,8 +393,8 @@ void CGameContext::ConSetPickupPet(IConsole::IResult *pResult, void *pUserData)
 
 	if(!pPlayer)
 		return;
-	bool Set = !pPlayer->Cosmetics()->m_PickupPet;
-	pPlayer->SetPickupPet(Set);
+	bool Set = pPlayer->Cosmetics()->m_PetType != EPetType::Pickup;
+	pPlayer->SetPetType(Set ? EPetType::Pickup : EPetType::None);
 	log_info("cosmetics", "Set pickup pet to %d for player %s", Set, pSelf->Server()->ClientName(Victim));
 }
 

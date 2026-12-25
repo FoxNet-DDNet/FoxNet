@@ -59,6 +59,7 @@ enum class EItemId
 	RotatingBall,
 	Halo,
 	Pixel,
+	PickupPet,
 	Booster,
 	VIP,
 	MVP,
@@ -257,7 +258,8 @@ enum class EExclusiveGroup
 	Trail,
 	Gun,
 	DamageIndicator,
-	DeathEffect
+	DeathEffect,
+	Pet
 };
 
 class CItemConfig

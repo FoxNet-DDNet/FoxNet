@@ -10,24 +10,64 @@
 #include <generated/protocol.h>
 
 #include <game/collision.h>
-#include <game/gamecore.h>
 #include <game/server/entities/character.h>
-#include <game/server/entity.h>
-#include <game/server/foxnet/entities/foxnet_entity.h>
 #include <game/server/gamecontext.h>
 #include <game/server/gameworld.h>
 #include <game/server/player.h>
 
+#include <algorithm>
 #include <cmath>
+#include <optional>
+
+const constexpr float PetSize = 24.0f;
+
+// Share of the distance it wants to cover per tick, and how fast it gets up to that speed
+const constexpr float FollowSpeed = 0.12f;
+const constexpr float FollowAccel = 0.25f;
+// Share of the owner's speed it matches, so it doesn't fall far behind
+const constexpr float OwnerVelShare = 0.5f;
+const constexpr float MaxOwnerVel = 60.0f;
+
+// Further away than this it reappears at the owner
+const constexpr float MaxDistance = 900.0f;
+
+const constexpr float MaxCursorDistance = 500.0f;
+const constexpr float FreePosStep = 24.0f;
+const constexpr float CollisionStep = 4.0f;
+
+const constexpr int SpotCheckTicks = 5;
+
+const constexpr float BobHeight = 5.0f;
+const constexpr float IdleAfterSeconds = 3.0f;
+const constexpr float SwingSeconds = 6.0f;
+const constexpr float SwingRadius = 58.0f;
+const constexpr float SwingAngle = 75.0f * pi / 180.0f;
+
+// Best first, x is mirrored to the side behind the owner
+static constexpr vec2 s_aSpots[] = {
+	vec2(45.0f, -55.0f),
+	vec2(-45.0f, -55.0f),
+	vec2(48.0f, -28.0f),
+	vec2(-48.0f, -28.0f),
+	vec2(0.0f, -58.0f),
+	vec2(48.0f, 0.0f),
+	vec2(-48.0f, 0.0f),
+	vec2(45.0f, 45.0f),
+	vec2(-45.0f, 45.0f),
+	vec2(0.0f, 58.0f),
+};
 
 CPickupPet::CPickupPet(CGameWorld *pGameWorld, int Owner, vec2 Pos) :
 	CEntityOwned(pGameWorld, Owner, CGameWorld::ENTTYPE_PICKUPPET, Pos)
 {
-	m_Pos = Pos;
-	m_PetMode = 1;
-	m_CurType = POWERUP_ARMOR;
-	m_SwitchDelay = Server()->Tick() + Server()->TickSpeed();
+	m_SecondId = Server()->SnapNewId();
 	GameWorld()->InsertEntity(this);
+}
+
+CPickupPet::~CPickupPet()
+{
+	if(m_SecondId.has_value())
+		Server()->SnapFreeId(m_SecondId.value());
 }
 
 void CPickupPet::Reset()
@@ -37,11 +77,6 @@ void CPickupPet::Reset()
 
 	if(g_Config.m_SvLogExtra >= 2)
 		log_info("pickuppet", "Reset");
-
-	if(GetCharacter() && GetCharacter()->Core()->m_FakeTuned)
-	{
-		GameServer()->ResetFakeTunes(GetPlayer()->GetCid(), GetCharacter()->GetOverriddenTuneZone());
-	}
 	m_MarkedForDestroy = true;
 }
 
@@ -50,172 +85,167 @@ void CPickupPet::Tick()
 	if(m_MarkedForDestroy)
 		return;
 
-	if(!GetPlayer() || !GetPlayer()->Cosmetics()->m_PickupPet)
+	if(!GetPlayer() || GetPlayer()->Cosmetics()->m_PetType != EPetType::Pickup)
 	{
 		Reset();
 		return;
 	}
-	if(!GetCharacter())
-		return;
 
-	if(m_PetMode == PET_MODE_AFK)
-		PlayerAfkMode();
-	else if(m_PetMode == PET_MODE_FOLLOW)
-		FollowMode();
+	CCharacter *pChr = GetCharacter();
+	if(!pChr)
+	{
+		m_HasCharacter = false;
+		return;
+	}
+
+	const vec2 OwnerPos = pChr->GetPos();
+	const bool Spawned = !m_HasCharacter;
+	if(Spawned)
+	{
+		m_HasCharacter = true;
+		m_LastOwnerPos = OwnerPos;
+		m_StillTicks = 0;
+	}
+
+	vec2 OwnerVel = OwnerPos - m_LastOwnerPos;
+	m_LastOwnerPos = OwnerPos;
+	m_StillTicks = length(OwnerVel) < 0.5f ? m_StillTicks + 1 : 0;
+	if(length(OwnerVel) > MaxOwnerVel)
+		OwnerVel = normalize(OwnerVel) * MaxOwnerVel;
+
+	// Dead zone, so aiming straight up or down doesn't flip it back and forth
+	const float LookX = std::cos(pChr->Core()->m_Angle / 256.0f);
+	if(std::abs(LookX) > 0.25f)
+		m_Side = LookX > 0.0f ? -1 : 1;
+
+	const bool TooFar = distance(m_Pos, OwnerPos) > MaxDistance;
+	if(Spawned || TooFar || (Server()->Tick() + m_Owner) % SpotCheckTicks == 0)
+		UpdateSpot(OwnerPos);
+
+	if(Spawned || TooFar)
+		Warp(OwnerPos + m_Spot);
+	else if((GetPlayer()->m_PlayerFlags & PLAYERFLAG_AIM) && pChr->IsGrounded())
+		Move(CursorTarget(OwnerPos), OwnerVel, true);
 	else
-		StaticMode();
+		Move(HoverTarget(OwnerPos), OwnerVel, false);
+}
+
+bool CPickupPet::Blocked(const vec2 &Pos)
+{
+	return GetCollision()->TestBox(Pos, vec2(PetSize, PetSize));
+}
+
+// First free position on the way
+vec2 CPickupPet::FreePos(const vec2 &From, const vec2 &To)
+{
+	const int Steps = std::max(1, (int)std::ceil(distance(From, To) / FreePosStep));
+	for(int i = 0; i < Steps; i++)
+	{
+		const vec2 Pos = mix(From, To, i / (float)Steps);
+		if(!Blocked(Pos))
+			return Pos;
+	}
+	return To;
+}
+
+void CPickupPet::UpdateSpot(const vec2 &OwnerPos)
+{
+	for(const vec2 &Spot : s_aSpots)
+	{
+		const vec2 Offset = vec2(Spot.x * m_Side, Spot.y);
+		if(Blocked(OwnerPos + Offset))
+			continue;
+		m_Spot = Offset;
+		return;
+	}
+	m_Spot = vec2(0.0f, 0.0f);
+}
+
+vec2 CPickupPet::CursorTarget(const vec2 &OwnerPos)
+{
+	vec2 Offset = GetCharacter()->GetCursorPos() - OwnerPos;
+	if(length(Offset) > MaxCursorDistance)
+		Offset = normalize(Offset) * MaxCursorDistance;
+
+	// Has to get out of the wall first
+	if(Blocked(m_Pos))
+		return FreePos(OwnerPos + Offset, OwnerPos);
+	return OwnerPos + Offset;
+}
+
+vec2 CPickupPet::HoverTarget(const vec2 &OwnerPos)
+{
+	// Swings from side to side over the owner while they stand still
+	const int IdleTicks = m_StillTicks - (int)(IdleAfterSeconds * Server()->TickSpeed());
+	if(IdleTicks > 0)
+	{
+		const float Angle = SwingAngle * std::sin(IdleTicks * 2.0f * pi / (SwingSeconds * Server()->TickSpeed()));
+		const vec2 Pos = OwnerPos + vec2(std::sin(Angle), -std::cos(Angle)) * SwingRadius;
+		if(!Blocked(Pos))
+			return Pos;
+	}
+
+	const vec2 Pos = OwnerPos + m_Spot;
+	const float Phase = (Server()->Tick() % (2 * Server()->TickSpeed())) * pi / Server()->TickSpeed();
+	const vec2 BobPos = Pos + vec2(0.0f, BobHeight * std::sin(Phase));
+	return Blocked(BobPos) ? Pos : BobPos;
+}
+
+void CPickupPet::Move(const vec2 &Target, const vec2 &OwnerVel, bool Collide)
+{
+	const vec2 WantedVel = (Target - m_Pos) * FollowSpeed + OwnerVel * OwnerVelShare;
+	m_Vel += (WantedVel - m_Vel) * FollowAccel;
+
+	if(!Collide || Blocked(m_Pos))
+	{
+		m_Pos += m_Vel;
+		return;
+	}
+
+	// One axis at a time, so it slides along walls
+	const int Steps = std::max(1, (int)std::ceil(length(m_Vel) / CollisionStep));
+	for(int i = 0; i < Steps; i++)
+	{
+		const vec2 StepX = vec2(m_Vel.x / Steps, 0.0f);
+		if(Blocked(m_Pos + StepX))
+			m_Vel.x = 0.0f;
+		else
+			m_Pos += StepX;
+
+		const vec2 StepY = vec2(0.0f, m_Vel.y / Steps);
+		if(Blocked(m_Pos + StepY))
+			m_Vel.y = 0.0f;
+		else
+			m_Pos += StepY;
+	}
+}
+
+void CPickupPet::Warp(const vec2 &Pos)
+{
+	m_Pos = Pos;
+	m_Vel = vec2(0.0f, 0.0f);
+	m_UseSecondId = !m_UseSecondId;
 }
 
 void CPickupPet::Snap(int SnappingClient)
 {
+	const std::optional<int> SnapId = m_UseSecondId ? m_SecondId : GetId();
+	if(!m_HasCharacter || !SnapId.has_value())
+		return;
+
 	if(NetworkClipped(SnappingClient))
 		return;
 
-	CPlayer *pSnapPlayer;
+	CPlayer *pSnapPlayer = nullptr;
 	if(!CanSnapEntity(SnappingClient, &pSnapPlayer))
 		return;
 
 	if(m_Owner != SnappingClient && pSnapPlayer && !pSnapPlayer->Acc()->m_Configs.m_Cosmetics.m_ShowEffects)
 		return;
 
-	if(Server()->Tick() > m_SwitchDelay)
-	{
-		if(m_CurType == POWERUP_ARMOR)
-			m_CurType = POWERUP_HEALTH;
-		else
-			m_CurType = POWERUP_ARMOR;
-
-		m_SwitchDelay = static_cast<int64_t>(Server()->Tick()) + Server()->TickSpeed();
-	}
-
+	int Type = (Server()->Tick() / Server()->TickSpeed()) % 2 ? POWERUP_ARMOR : POWERUP_HEALTH;
 	if(g_Config.m_SvCorruptPickupPet)
-		m_CurType = NUM_POWERUPS;
+		Type = NUM_POWERUPS;
 
-	if(GetId().has_value())
-		SnapCosmeticPickupPos(SnappingClient, GetId().value(), PICKUPFLAG_NO_PREDICT, m_Owner, m_Pos, m_CurType, 0);
-}
-
-void CPickupPet::PlayerAfkMode()
-{
-	// ToDo: add some afk animations to the pet
-}
-
-void CPickupPet::FollowMode()
-{
-	vec2 TargetPos = GetCharacter()->GetPos();
-	vec2 Offset = vec2(0.0f, 0.0f);
-	Offset.y = -72;
-
-	m_aSpeed = 0.1f;
-	bool LookingLeft = GetCharacter()->Core()->m_Angle > 402;
-
-	if(std::abs(GetCharacter()->Core()->m_Vel.x) < 2.5f)
-	{
-		if(GetCharacter()->IsGrounded())
-			Offset.y += 10.0f * sin(Server()->Tick() * 1.0f * pi / Server()->TickSpeed());
-		Offset.x = 45;
-	}
-	else
-	{
-		Offset.x = 35;
-	}
-
-	bool FollowMouse = GetPlayer()->m_PlayerFlags & PLAYERFLAG_AIM && GetCharacter()->IsGrounded();
-
-	if(FollowMouse)
-	{
-		Offset = vec2(0.0f, 0.0f);
-		m_aSpeed = 0.08f;
-		TargetPos = GetCharacter()->GetCursorPos();
-	}
-
-	bool ThreeBlocksUp = GetCollision()->CheckPoint(GetCharacter()->GetPos() + vec2(0, -3.0f * 32.0f));
-
-	bool OneHalfBlocksUp = GetCollision()->CheckPoint(GetCharacter()->GetPos() + vec2(0, -1.5f * 32.0f));
-	bool OneHalfBlocksDown = GetCollision()->CheckPoint(GetCharacter()->GetPos() + vec2(0, 1.5f * 32.0f));
-
-	bool OneBlockUp = GetCollision()->CheckPoint(GetCharacter()->GetPos() + vec2(0, -32.0f));
-	bool OneBlockDown = GetCollision()->CheckPoint(GetCharacter()->GetPos() + vec2(0, 32.0f));
-
-	if(OneBlockUp)
-	{
-		TargetPos.y += 72.0f;
-	}
-	else if(OneHalfBlocksUp)
-	{
-		if(OneHalfBlocksDown)
-			TargetPos.y += 100.0f;
-		else
-			TargetPos.y += 58.0f;
-	}
-	else if(ThreeBlocksUp)
-	{
-		TargetPos.y += 36.0f;
-	}
-
-	if(!LookingLeft)
-		Offset.x = -Offset.x;
-
-	m_aPos.x = TargetPos.x + Offset.x;
-	m_aPos.y = TargetPos.y + Offset.y;
-
-	for(int i = -20; i <= 0; i++)
-	{
-		float ExtraOffset = std::abs(i);
-
-		if(TargetPos.x < m_aPos.x && GetCollision()->CheckPoint(m_aPos + vec2(std::abs(i) / 10.0f * 32.0f, 0.0f)))
-		{
-			Offset.x = ExtraOffset / 10.0f * 32.0f;
-			if(i == 0 && OneBlockUp && !OneBlockDown)
-				Offset.y += 48.0f;
-		}
-		else if(TargetPos.x > m_aPos.x && GetCollision()->CheckPoint(m_aPos + vec2(std::abs(i) / 10.0f * -32.0f, 0.0f)))
-		{
-			Offset.x = ExtraOffset / 10.0f * -32.0f;
-			if(i == 0 && OneBlockUp && !OneBlockDown)
-				Offset.y += 48.0f;
-		}
-	}
-
-	TargetPos.x += Offset.x;
-	TargetPos.y += Offset.y;
-
-	vec2 NewPos = vec2(0.0f, 0.0f);
-	NewPos.x = m_Pos.x + m_aSpeed * (TargetPos.x - m_Pos.x);
-	NewPos.y = m_Pos.y + m_aSpeed * (TargetPos.y - m_Pos.y);
-
-	// Check for collision with blocks
-	bool CollidesLeft = NewPos.x < m_Pos.x && GetCollision()->CheckPoint(vec2(NewPos.x, m_Pos.y));
-	bool CollidesRight = NewPos.x > m_Pos.x && GetCollision()->CheckPoint(vec2(NewPos.x, m_Pos.y));
-	bool CollidesFloor = NewPos.y > m_Pos.y && GetCollision()->CheckPoint(vec2(m_Pos.x, NewPos.y));
-	bool CollidesCeiling = NewPos.y < m_Pos.y && GetCollision()->CheckPoint(vec2(m_Pos.x, NewPos.y));
-
-	if((!CollidesLeft && !CollidesRight && !CollidesFloor && !CollidesCeiling) || !FollowMouse)
-	{
-		m_Pos = NewPos;
-	}
-	else
-	{
-		if(!CollidesLeft && !CollidesRight)
-			m_Pos.x = NewPos.x;
-
-		if(!CollidesFloor && !CollidesCeiling)
-			m_Pos.y = NewPos.y;
-
-		if(CollidesFloor)
-			m_Pos.y = floor(m_Pos.y);
-
-		if(CollidesCeiling)
-			m_Pos.y = ceil(m_Pos.y);
-
-		if(CollidesLeft)
-			m_Pos.x = ceil(m_Pos.x);
-
-		if(CollidesRight)
-			m_Pos.x = floor(m_Pos.x);
-	}
-}
-
-void CPickupPet::StaticMode()
-{
+	SnapCosmeticPickupPos(SnappingClient, SnapId.value(), PICKUPFLAG_NO_PREDICT, m_Owner, m_Pos, Type, 0);
 }

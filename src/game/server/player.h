@@ -15,7 +15,6 @@
 #include <game/server/save.h>
 
 // <FoxNet
-#include "foxnet/cosmetics/pickup_pet.h"
 #include "foxnet/entities/pickupdrop.h"
 
 #include <game/server/foxnet/components/shop.h>
@@ -129,6 +128,7 @@ enum class EPetType
 {
 	None = 0,
 	Pixel,
+	Pickup,
 	COUNT
 };
 
@@ -177,7 +177,6 @@ public:
 
 	bool m_StrongBloody = false;
 	bool m_StaffInd = false;
-	bool m_PickupPet = false;
 	bool m_Lissajous = false;
 	bool m_Halo = false;
 
@@ -616,7 +615,6 @@ public:
 	void SetPetType(EPetType Type);
 
 	void SetStaffInd(bool Active);
-	void SetPickupPet(bool Active);
 	void SetLissajous(bool Active);
 	void SetHalo(bool Active);
 
@@ -642,8 +640,6 @@ public:
 	void DisableAllCosmetics();
 	// old entity lingers until its next tick when a cosmetic is toggled off and on in one tick
 	bool HasCosmeticEntity(int Type);
-
-	CPickupPet *m_pPickupPet;
 
 	std::vector<CPickupDrop *> m_vPickupDrops;
 
