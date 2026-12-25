@@ -561,6 +561,19 @@ void CGameContext::ConSetUfo(IConsole::IResult *pResult, void *pUserData)
 	log_info("cosmetics", "Set ufo to %d for player %s", Set, pSelf->Server()->ClientName(Victim));
 }
 
+void CGameContext::ConSetSpider(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameContext *pSelf = (CGameContext *)pUserData;
+	int Victim = pResult->NumArguments() ? pResult->GetVictim() : pResult->m_ClientId;
+
+	CCharacter *pChr = pSelf->GetPlayerChar(Victim);
+	if(!pChr)
+		return;
+
+	pChr->SetSpider(!pChr->m_Spider.Active());
+	log_info("cosmetics", "Set spider to %d for player %s", pChr->m_Spider.Active(), pSelf->Server()->ClientName(Victim));
+}
+
 void CGameContext::ConSetPlayerName(IConsole::IResult *pResult, void *pUserData)
 {
 	CGameContext *pSelf = (CGameContext *)pUserData;
@@ -2048,6 +2061,16 @@ void CGameContext::ConPracticeToggleUfo(IConsole::IResult *pResult, void *pUserD
 	pChr->SetUfo(!pChr->m_Ufo.Active());
 }
 
+void CGameContext::ConPracticeToggleSpider(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameContext *pSelf = (CGameContext *)pUserData;
+	auto *pChr = pSelf->GetPracticeCharacter(pResult);
+	if(!pChr)
+		return;
+
+	pChr->SetSpider(!pChr->m_Spider.Active());
+}
+
 void CGameContext::RegisterFoxNetCommands()
 {
 	// MultiMaps
@@ -2073,6 +2096,7 @@ void CGameContext::RegisterFoxNetCommands()
 
 	Console()->Register("snake", "?v[id]", CFGFLAG_SERVER, ConSnake, this, "Makes a player (id) a Snake");
 	Console()->Register("ufo", "?v[id]", CFGFLAG_SERVER, ConSetUfo, this, "Puts player (id) into an UFO");
+	Console()->Register("spider", "?v[id]", CFGFLAG_SERVER, ConSetSpider, this, "Puts player (id) into a wall climbing spider");
 
 	Console()->Register("set_name", "v[id] r[name]", CFGFLAG_SERVER, ConSetPlayerName, this, "Set a players (id) Name");
 	Console()->Register("set_clan", "v[id] r[clan]", CFGFLAG_SERVER, ConSetPlayerClan, this, "Set a players (id) Clan");
@@ -2200,6 +2224,7 @@ void CGameContext::RegisterFoxNetCommands()
 	
 	// Practice
 	Console()->Register("ufo", "", CFGFLAG_CHAT | CMDFLAG_PRACTICE, ConPracticeToggleUfo, this, "Toggles ufo");
+	Console()->Register("spider", "", CFGFLAG_CHAT | CMDFLAG_PRACTICE, ConPracticeToggleSpider, this, "Toggles spider");
 
 	Console()->Chain("sv_solo_on_spawn", ConchainSoloOnSpawn, this);
 	Console()->Chain("sv_cosmetics", ConchainCosmetics, this);

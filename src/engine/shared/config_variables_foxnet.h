@@ -99,6 +99,14 @@ MACRO_CONFIG_INT(SvUfoLaserType, sv_ufo_laser_type, 0, -1, 6, CFGFLAG_SERVER, "U
 MACRO_CONFIG_INT(SvUfoHideHookColl, sv_ufo_hide_hook_coll, 2, 0, 2, CFGFLAG_SERVER, "Whether other people see UFO players hookcoll when flying down")
 MACRO_CONFIG_INT(SvUfoBrakes, sv_ufo_brakes, 0, 0, 1, CFGFLAG_SERVER, "Allows the UFO to instantly stop and stay still if player is flying up, down, and holding Fire")
 
+// Spider
+MACRO_CONFIG_INT(SvSpiderSpeed, sv_spider_speed, 10, 1, 30, CFGFLAG_SERVER, "Spiders maximum walking speed")
+MACRO_CONFIG_INT(SvSpiderHeight, sv_spider_height, 38, 16, 60, CFGFLAG_SERVER, "How far the spiders body stays away from the surface it walks on")
+MACRO_CONFIG_INT(SvSpiderSize, sv_spider_size, 100, 40, 300, CFGFLAG_SERVER, "Size of the spider in percent, scales the legs and the height")
+MACRO_CONFIG_INT(SvSpiderDisableFreeze, sv_spider_disable_freeze, 0, 0, 1, CFGFLAG_SERVER, "Whether a frozen player can still move the spider")
+MACRO_CONFIG_INT(SvSpiderGrip, sv_spider_grip, 10, 1, 1000, CFGFLAG_SERVER, "How strongly hooks, explosions etc. have to pull to tear the spider off a surface")
+MACRO_CONFIG_INT(SvSpiderLaserType, sv_spider_laser_type, 1, -1, 6, CFGFLAG_SERVER, "Spider legs laser type")
+
 // Quiet Join
 MACRO_CONFIG_INT(SvQuietJoin, sv_quiet_join, 0, 0, 1, CFGFLAG_SERVER, "Whether to disable the join message for players with the right password")
 MACRO_CONFIG_STR(SvQuietJoinPassword, sv_quiet_join_password, 128, "", CFGFLAG_SERVER, "Password if QuietJoin is enabled")

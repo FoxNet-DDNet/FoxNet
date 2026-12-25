@@ -3308,6 +3308,8 @@ if(SERVER)
     foxnet/tune_overrides.h
     foxnet/vehicles/snake.cpp
     foxnet/vehicles/snake.h
+    foxnet/vehicles/spider.cpp
+    foxnet/vehicles/spider.h
     foxnet/vehicles/ufo.cpp
     foxnet/vehicles/ufo.h
     # FoxNet>

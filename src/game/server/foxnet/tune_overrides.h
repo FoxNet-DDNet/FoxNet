@@ -12,6 +12,7 @@ enum class ETuneSource
 	Cosmetic = 0,
 	Snake,
 	Ufo,
+	Spider,
 	Console,
 };
 

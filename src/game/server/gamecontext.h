@@ -963,6 +963,7 @@ private:
 
 	static void ConSnake(IConsole::IResult *pResult, void *pUserData);
 	static void ConSetUfo(IConsole::IResult *pResult, void *pUserData);
+	static void ConSetSpider(IConsole::IResult *pResult, void *pUserData);
 
 	static void ConHidePowerUps(IConsole::IResult *pResult, void *pUserData);
 
@@ -1052,6 +1053,7 @@ private:
 
 	static void ConRandomPlayerSpread(IConsole::IResult *pResult, void *pUserData);
 	static void ConPracticeToggleUfo(IConsole::IResult *pResult, void *pUserData);
+	static void ConPracticeToggleSpider(IConsole::IResult *pResult, void *pUserData);
 
 public:
 	void SendCommandInfo(int ClientId, const char *pName, const char *pParams, const char *pHelp) const;

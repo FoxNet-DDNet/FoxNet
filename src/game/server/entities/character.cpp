@@ -108,6 +108,7 @@ CCharacter::~CCharacter()
 	for(auto Id : m_aUntranslatedId)
 		if(Id)
 			Server()->SnapFreeId(*Id);
+	m_Spider.FreeIds(); // FoxNet
 }
 
 void CCharacter::Reset()
@@ -1232,7 +1233,7 @@ void CCharacter::TickDeferred()
 
 		// <FoxNet
 		bool DDNetUpdate = m_Core.m_Reset || m_ReckoningTick + Server()->TickSpeed() * 3 < Server()->Tick() || mem_comp(&Predicted, &Current, sizeof(CNetObj_Character)) != 0;
-		bool InstaUpdate = m_InSnake || m_Ufo.Active() || GetPlayer()->m_Spazzing || g_Config.m_SvInstantCoreUpdate;
+		bool InstaUpdate = m_InSnake || m_Ufo.Active() || m_Spider.Active() || GetPlayer()->m_Spazzing || g_Config.m_SvInstantCoreUpdate;
 		if(DDNetUpdate || InstaUpdate)
 		{
 			m_ReckoningTick = Server()->Tick();
@@ -1454,6 +1455,8 @@ void CCharacter::SnapCharacter(int SnappingClient, int MapId)
 				Faketuning |= FAKETUNE_SOLO;
 			if(m_InSnake || m_Ufo.Active())
 				Faketuning |= FAKETUNE_NOCOLL | FAKETUNE_NOHOOK | FAKETUNE_NOJUMP;
+			if(m_Spider.Active())
+				Faketuning |= FAKETUNE_NOJUMP;
 			if(m_Core.m_Passive)
 				Faketuning |= FAKETUNE_NOCOLL | FAKETUNE_NOHOOK | FAKETUNE_NOHAMMER;
 			if(m_Core.m_Collidable)
@@ -1801,6 +1804,7 @@ void CCharacter::Snap(int SnappingClient)
 			DDNetCharacter.m_Flags |= CHARACTERFLAG_SOLO;
 
 		m_Ufo.Snap(SnappingClient);
+		m_Spider.Snap(SnappingClient);
 
 		if(SnappingClient == m_pPlayer->GetCid() || SnapPlayer->Acc()->m_Configs.m_Cosmetics.m_ShowEffects)
 		{
@@ -1849,6 +1853,8 @@ void CCharacter::Snap(int SnappingClient)
 			if(m_Ufo.Active() && SnappingClient == GetPlayer()->GetCid())
 				DDNetCharacter.m_Flags |= CHARACTERFLAG_MOVEMENTS_DISABLED;
 		}
+		if(m_Spider.Active() && SnappingClient == GetPlayer()->GetCid())
+			DDNetCharacter.m_Flags |= CHARACTERFLAG_MOVEMENTS_DISABLED;
 
 		if(pSnapChar->Core()->m_Passive)
 			DDNetCharacter.m_Flags |= CHARACTERFLAG_HOOK_HIT_DISABLED | CHARACTERFLAG_HAMMER_HIT_DISABLED;
@@ -2775,6 +2781,12 @@ void CCharacter::DDRaceTick()
 		m_Input.m_Direction = 0;
 		m_Input.m_Jump = 0;
 	}
+	if(m_Spider.Active())
+	{
+		m_Spider.OnInput(m_Input);
+		m_Input.m_Direction = 0;
+		m_Input.m_Jump = 0;
+	}
 	// FoxNet>
 
 	if(m_Core.m_LiveFrozen && !m_Core.m_Super && !m_Core.m_Invincible)
@@ -3278,6 +3290,7 @@ void CCharacter::OnDie(int Killer, int Weapon, bool SendKillMsg)
 
 	m_Snake.OnPlayerDeath();
 	m_Ufo.OnPlayerDeath();
+	m_Spider.OnPlayerDeath();
 
 	GetPlayer()->ClearBroadcast();
 }
@@ -3355,6 +3368,7 @@ void CCharacter::FoxNetTick()
 
 	m_Snake.Tick();
 	m_Ufo.Tick();
+	m_Spider.Tick();
 
 	if(GetPlayer()->m_vPickupDrops.size() > (size_t)(g_Config.m_SvWeaponDropsMaxPerPlayer))
 	{
@@ -3416,6 +3430,7 @@ void CCharacter::FoxNetSpawn()
 {
 	m_Snake.OnSpawn(this);
 	m_Ufo.OnSpawn(this);
+	m_Spider.OnSpawn(this);
 	m_PowerHookedId = -1;
 	UpdateCosmeticTunes();
 
@@ -3627,11 +3642,29 @@ void CCharacter::UpdateCosmeticTunes()
 
 void CCharacter::SetUfo(bool Set)
 {
+	if(Set)
+		m_Spider.SetActive(false);
 	m_Ufo.SetActive(Set);
+}
+
+void CCharacter::SetSpider(bool Set)
+{
+	if(Set)
+	{
+		if(g_Config.m_SvAutoUfo)
+			return;
+		m_Snake.SetActive(false);
+		if(m_InSnake)
+			return; // picked up by someone else
+		m_Ufo.SetActive(false);
+	}
+	m_Spider.SetActive(Set);
 }
 
 void CCharacter::SetSnake(bool Active)
 {
+	if(Active)
+		m_Spider.SetActive(false);
 	m_Snake.SetActive(Active);
 }
 

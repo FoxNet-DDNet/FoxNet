@@ -207,6 +207,8 @@ public:
 	int GetQuadIdOverlapping(vec2 Pos, vec2 Size) const;
 
 	int GetGroundQuadIdAt(vec2 Pos, float Size) const;
+	// Indices of the quads whose bounds reach this box, replacing whatever vOut held
+	void QueryQuads(vec2 Min, vec2 Max, std::vector<int> &vOut) const;
 
 	void AddQuad(CQuadData &QuadData, int TileIndex);
 	void UpdateQuads(bool UseMovingTiles, double Time);

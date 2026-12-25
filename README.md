@@ -12,6 +12,7 @@ Standalone command relay build and deployment: [docs/command-relay.md](docs/comm
 - Inventory
 - Custom vote menu
 - UFO
+- Spider
 - Snake
 - Moving tiles using quads (Fully KoG compatible!)
 - Tele grenade (KoG Feature)
@@ -126,6 +127,16 @@ Everything FoxNet adds on top of DDNet.
 |sv_ufo_hide_hook_coll|Whether to hide the players hook coll (0 = never, 1 = always, 2 = while flying down)|
 |sv_ufo_brakes|Whether holding up, down and fire should stop the ufo completely|
 |sv_prediction_test|Reverse prediction margin, used so the ufo lasers are ontop of the player|
+
+### Spider
+|Config|Description|
+|-|-|
+|sv_spider_speed|Spiders max walking speed|
+|sv_spider_height|How far the body stays away from the surface|
+|sv_spider_size|Size of the Spider in percent, scales the legs and the height|
+|sv_spider_disable_freeze|Whether a frozen player can still move the Spider|
+|sv_spider_grip|How strongly hooks, explosions etc. have to pull to tear the Spider off a surface|
+|sv_spider_laser_type|Spider legs laser type, -1 to hide them|
 
 ### Quads
 |Config|Description|
@@ -283,6 +294,7 @@ Names of groups that turn their quads into a minigame:
 |random_pos|Moves a player to a random position|
 |snake|Toggle Snake|
 |ufo|Toggle UFO|
+|spider|Toggle Spider, walks on walls and ceilings|
 |passive|Make a player unable to interact with other players|
 |hittable|Toggle whether a player can be hit by other players|
 |hookable|Toggle whether a player can be hooked by other players|
@@ -453,4 +465,5 @@ Names of groups that turn their quads into a minigame:
 |/spawnsolo|Toggle getting solo on spawn|
 |/repredict|Use this command along side your prediction margin to better predict cosmetics|
 |/report|Report a player|
+|/spider|Toggle Spider (only in practice mode)|
 |/ufo|Toggle UFO (only in practice mode)|

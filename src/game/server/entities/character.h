@@ -9,6 +9,7 @@
 #include <game/server/foxnet/components/accounts/accounts.h>
 #include <game/server/foxnet/tune_overrides.h>
 #include <game/server/foxnet/vehicles/snake.h>
+#include <game/server/foxnet/vehicles/spider.h>
 #include <game/server/foxnet/vehicles/ufo.h>
 #include <game/server/save.h>
 
@@ -383,6 +384,9 @@ public:
 	CVUfo m_Ufo;
 	void SetUfo(bool Set);
 
+	CVSpider m_Spider;
+	void SetSpider(bool Set);
+
 	void SetPassive(bool Active);
 	void SetHittable(bool Active);
 	void SetHookable(bool Active);
@@ -405,6 +409,11 @@ public:
 	bool HasLineOfSight(vec2 Pos);
 
 	void ResetCore() { m_Core.m_Reset = true; }
+	void SetJumpState(int Jumped, int JumpedTotal)
+	{
+		m_Core.m_Jumped = Jumped;
+		m_Core.m_JumpedTotal = JumpedTotal;
+	}
 	bool m_InsideQuadFreeze = false;
 	/*
 	 * The speed of the solid quad carrying this character, and the tick it last did. Handed over

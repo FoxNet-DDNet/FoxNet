@@ -169,7 +169,7 @@ unsigned int AntibobPlayerFlags(int ClientId)
 		Flags |= ANTIBOB_PLAYERFLAG_FROZEN;
 
 	// Other things that override movement in some way
-	if(pCharacter->m_Ufo.Active() || pCharacter->m_InSnake)
+	if(pCharacter->m_Ufo.Active() || pCharacter->m_Spider.Active() || pCharacter->m_InSnake)
 		Flags |= ANTIBOB_PLAYERFLAG_FROZEN;
 	return Flags;
 }

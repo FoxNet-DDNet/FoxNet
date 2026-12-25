@@ -179,7 +179,7 @@ void CSnake::AddNewTees()
 		CCharacter *pChr = GameServer()->GetPlayerChar(i);
 		if(!pChr || pChr->m_InSnake || pChr->Team() != m_pCharacter->Team())
 			continue;
-		if(pChr->m_Ufo.Active())
+		if(pChr->m_Ufo.Active() || pChr->m_Spider.Active())
 			continue;
 		if(pChr->MultiMapIdx() != m_pCharacter->MultiMapIdx() && !g_Config.m_SvMultimapAllowInteraction)
 			continue;

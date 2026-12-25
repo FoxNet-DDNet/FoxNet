@@ -84,6 +84,7 @@ constexpr const char *ADMIN_UTIL_HOOKABLE = "Hookable";
 // Admin Misc
 constexpr const char *ADMIN_MISC_SNAKE = "Snake";
 constexpr const char *ADMIN_MISC_UFO = "Ufo";
+constexpr const char *ADMIN_MISC_SPIDER = "Spider";
 
 constexpr const char *ADMIN_MISC_OBFUSCATED = "Obfuscate Name";
 constexpr const char *ADMIN_MISC_IGN_KILL_BORDER = "Ignore Kill Border";
@@ -778,6 +779,12 @@ bool CVoteMenu::IsCustomVoteOption(const CNetMsg_Cl_CallVote *pMsg, int ClientId
 			if(IsOption(pVote, ADMIN_MISC_UFO) && pChr)
 			{
 				pChr->SetUfo(!pChr->m_Ufo.Active());
+				return true;
+			}
+
+			if(IsOption(pVote, ADMIN_MISC_SPIDER) && pChr)
+			{
+				pChr->SetSpider(!pChr->m_Spider.Active());
 				return true;
 			}
 
@@ -2420,6 +2427,8 @@ void CVoteMenu::PrepareAdmin(int ClientId)
 				AddVoteCheckBox(ADMIN_MISC_SNAKE, pChr->m_Snake.Active());
 			if(GameServer()->CanUseCmd(ClientId, "ufo"))
 				AddVoteCheckBox(ADMIN_MISC_UFO, pChr->m_Ufo.Active());
+			if(GameServer()->CanUseCmd(ClientId, "spider"))
+				AddVoteCheckBox(ADMIN_MISC_SPIDER, pChr->m_Spider.Active());
 		}
 
 		AddVoteSeparator();

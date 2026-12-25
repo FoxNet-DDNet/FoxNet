@@ -1694,6 +1694,47 @@ int CCollision::GetQuadIdOverlapping(vec2 Pos, vec2 Size) const
 	return -1;
 }
 
+void CCollision::QueryQuads(vec2 Min, vec2 Max, std::vector<int> &vOut) const
+{
+	vOut.clear();
+	if(!m_UseMovingTiles || m_vQuads.empty())
+		return;
+
+	const auto Overlaps = [&](int QuadId) {
+		const CColQuadData &QuadData = m_vQuads[QuadId];
+		return QuadData.m_AabbMax.x >= Min.x && QuadData.m_AabbMin.x <= Max.x && QuadData.m_AabbMax.y >= Min.y && QuadData.m_AabbMin.y <= Max.y;
+	};
+
+	if(!m_QuadGridValid)
+	{
+		for(int QuadId = 0; QuadId < (int)m_vQuads.size(); QuadId++)
+			if(Overlaps(QuadId))
+				vOut.push_back(QuadId);
+		return;
+	}
+
+	if(Max.x < m_QuadsAabbMin.x || Min.x > m_QuadsAabbMax.x || Max.y < m_QuadsAabbMin.y || Min.y > m_QuadsAabbMax.y)
+		return;
+
+	const int X0 = std::clamp((int)((Min.x - m_QuadsAabbMin.x) / m_QuadGridCellSize), 0, m_QuadGridWidth - 1);
+	const int X1 = std::clamp((int)((Max.x - m_QuadsAabbMin.x) / m_QuadGridCellSize), 0, m_QuadGridWidth - 1);
+	const int Y0 = std::clamp((int)((Min.y - m_QuadsAabbMin.y) / m_QuadGridCellSize), 0, m_QuadGridHeight - 1);
+	const int Y1 = std::clamp((int)((Max.y - m_QuadsAabbMin.y) / m_QuadGridCellSize), 0, m_QuadGridHeight - 1);
+	for(int y = Y0; y <= Y1; y++)
+	{
+		for(int x = X0; x <= X1; x++)
+		{
+			const int Cell = y * m_QuadGridWidth + x;
+			for(int i = m_vQuadGridStart[Cell]; i < m_vQuadGridStart[Cell + 1]; i++)
+				if(Overlaps(m_vQuadGridIndices[i]))
+					vOut.push_back(m_vQuadGridIndices[i]);
+		}
+	}
+
+	std::sort(vOut.begin(), vOut.end());
+	vOut.erase(std::unique(vOut.begin(), vOut.end()), vOut.end());
+}
+
 int CCollision::GetQuadIdAt(vec2 Pos) const
 {
 	if(!m_UseMovingTiles || m_vQuads.empty())
