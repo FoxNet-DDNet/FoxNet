@@ -1806,7 +1806,7 @@ void CCharacter::Snap(int SnappingClient)
 		m_Ufo.Snap(SnappingClient);
 		m_Spider.Snap(SnappingClient);
 
-		if(SnappingClient == m_pPlayer->GetCid() || SnapPlayer->Acc()->m_Configs.m_Cosmetics.m_ShowEffects)
+		if(SnapPlayer->ShowsCosmetic(EItemType::Effect, m_pPlayer->GetCid()))
 		{
 			if(GetPlayer()->Cosmetics()->m_Sparkle)
 				DDNetCharacter.m_Flags |= CHARACTERFLAG_INVINCIBLE;

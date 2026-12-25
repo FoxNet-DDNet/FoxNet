@@ -161,7 +161,7 @@ void CHeadItem::Snap(int SnappingClient)
 
 	EHatType PlHatType = GetPlayer()->Cosmetics()->m_HatType;
 
-	if(m_Owner != SnappingClient && pSnapPlayer && !pSnapPlayer->Acc()->m_Configs.m_Cosmetics.m_ShowHats)
+	if(pSnapPlayer && !pSnapPlayer->ShowsCosmetic(EItemType::Hat, m_Owner))
 		return;
 
 	switch(PlHatType)

@@ -60,7 +60,7 @@ void CDotTrail::Snap(int SnappingClient)
 	if(!CanSnapEntity(SnappingClient, &pSnapPlayer))
 		return;
 
-	if(m_Owner != SnappingClient && pSnapPlayer && !pSnapPlayer->Acc()->m_Configs.m_Cosmetics.m_ShowTrails)
+	if(pSnapPlayer && !pSnapPlayer->ShowsCosmetic(EItemType::Trail, m_Owner))
 		return;
 
 	if(m_PrevPos == m_Pos)

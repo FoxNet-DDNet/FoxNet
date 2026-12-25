@@ -2729,7 +2729,7 @@ void CPixelPet::Snap(int SnappingClient)
 	if(!GetCharacter() && (m_Warp != EWarp::Explode || (SnappingClient >= 0 && GameServer()->GetDDRaceTeam(SnappingClient) != GameServer()->GetDDRaceTeam(m_Owner))))
 		return;
 
-	if(m_Owner != SnappingClient && pSnapPlayer && !pSnapPlayer->Acc()->m_Configs.m_Cosmetics.m_ShowPets)
+	if(pSnapPlayer && !pSnapPlayer->ShowsCosmetic(EItemType::Pet, m_Owner))
 		return;
 
 	if(Hidden())

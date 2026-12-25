@@ -1759,47 +1759,12 @@ CClientMask CGameTeams::CosmeticMask(int Team, int MultiMapIdx, int Asker, EItem
 		if(!SetMask(ClientId, MultiMapIdx, Team, -1, Asker, CGameContext::FLAG_SIX | CGameContext::FLAG_SIXUP))
 			continue;
 
-		if(ClientId == Asker)
-		{
-			if(!Opposite)
-				Mask.set(Asker);
-			continue;
-		}
-
 		CPlayer *pPlayer = GetPlayer(ClientId);
 		if(!pPlayer || Server()->ClientSlotEmpty(ClientId))
 			continue;
 
-		CAccConfigs Configs = pPlayer->Acc()->m_Configs;
-
-		bool ShowCosmetic = false;
-		if(Type == EItemType::Rainbow)
-			ShowCosmetic = Configs.m_Cosmetics.m_ShowRainbow;
-		else if(Type == EItemType::Gun)
-			ShowCosmetic = Configs.m_Cosmetics.m_ShowGuns;
-		else if(Type == EItemType::Indicator)
-			ShowCosmetic = Configs.m_Cosmetics.m_ShowIndicators;
-		else if(Type == EItemType::Death)
-			ShowCosmetic = Configs.m_Cosmetics.m_ShowDeaths;
-		else if(Type == EItemType::Trail)
-			ShowCosmetic = Configs.m_Cosmetics.m_ShowTrails;
-		else if(Type == EItemType::Hat)
-			ShowCosmetic = Configs.m_Cosmetics.m_ShowHats;
-		else if(Type == EItemType::Effect)
-			ShowCosmetic = Configs.m_Cosmetics.m_ShowEffects;
-		else if(Type == EItemType::Pet)
-			ShowCosmetic = Configs.m_Cosmetics.m_ShowPets;
-
-		if(!Opposite)
-		{
-			if(!ShowCosmetic)
-				continue;
-		}
-		else
-		{
-			if(ShowCosmetic)
-				continue;
-		}
+		if(pPlayer->ShowsCosmetic(Type, Asker) == Opposite)
+			continue;
 
 		if(Server()->GetAuthedState(ClientId) < AUTHED_MOD)
 			if(ClientId != Asker && pAsker && (pAsker->m_Vanish || pAsker->m_Invisible))

@@ -87,7 +87,11 @@ void CStaffInd::Snap(int SnappingClient)
 	if(NetworkClipped(SnappingClient))
 		return;
 
-	if(!CanSnapEntity(SnappingClient))
+	CPlayer *pSnapPlayer;
+	if(!CanSnapEntity(SnappingClient, &pSnapPlayer))
+		return;
+
+	if(pSnapPlayer && pSnapPlayer->CosmeticsHidden())
 		return;
 
 	if(m_aIds[BALL].has_value())

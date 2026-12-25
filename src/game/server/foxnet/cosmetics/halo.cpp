@@ -101,7 +101,7 @@ void CHalo::Snap(int SnappingClient)
 	if(!CanSnapEntity(SnappingClient, &pSnapPlayer))
 		return;
 
-	if(m_Owner != SnappingClient && pSnapPlayer && !pSnapPlayer->Acc()->m_Configs.m_Cosmetics.m_ShowEffects)
+	if(pSnapPlayer && !pSnapPlayer->ShowsCosmetic(EItemType::Effect, m_Owner))
 		return;
 
 	for(size_t Idx = 0; Idx < std::size(m_aSnap); Idx++)

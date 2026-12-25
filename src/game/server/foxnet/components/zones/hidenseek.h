@@ -188,6 +188,7 @@ public:
 
 	void OnGameInfoSnap(int ClientId, CNetObj_GameInfo *pGameInfoObj, CNetObj_GameInfoEx *pGameInfoEx) override;
 
+	[[nodiscard]] bool HidesCosmetics(int ClientId) const override { return IsEligible(ClientId); }
 	int ShowOthers(CPlayer *pPlayer) override;
 	bool CanUseCommand(CPlayer *pPlayer, const char *pCommand) override;
 	bool CanSpectateId(CPlayer *pPlayer, CPlayer *pTarget) override;

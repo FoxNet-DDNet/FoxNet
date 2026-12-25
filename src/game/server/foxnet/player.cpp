@@ -53,6 +53,34 @@ CAccountSession *CPlayer::Acc() { return &GameServer()->m_aAccounts[m_ClientId];
 CInventory *CPlayer::Inv() { return &Acc()->m_Inventory; }
 CCosmetics *CPlayer::Cosmetics() { return &Acc()->m_Inventory.m_Cosmetics; }
 
+bool CPlayer::CosmeticsHidden() const
+{
+	const IMinigame *pMinigame = GameServer()->m_ZoneManager.MinigameOf(m_ClientId);
+	return pMinigame && pMinigame->HidesCosmetics(m_ClientId);
+}
+
+bool CPlayer::ShowsCosmetic(EItemType Type, int Owner)
+{
+	if(CosmeticsHidden())
+		return false;
+	if(Owner == m_ClientId)
+		return true;
+
+	const auto &Config = Acc()->m_Configs.m_Cosmetics;
+	switch(Type)
+	{
+	case EItemType::Rainbow: return Config.m_ShowRainbow;
+	case EItemType::Gun: return Config.m_ShowGuns;
+	case EItemType::Indicator: return Config.m_ShowIndicators;
+	case EItemType::Death: return Config.m_ShowDeaths;
+	case EItemType::Trail: return Config.m_ShowTrails;
+	case EItemType::Hat: return Config.m_ShowHats;
+	case EItemType::Effect: return Config.m_ShowEffects;
+	case EItemType::Pet: return Config.m_ShowPets;
+	default: return false;
+	}
+}
+
 void CPlayer::FoxNetPreTick()
 {
 	// Handle telekinesis before everything
@@ -876,12 +904,12 @@ void CPlayer::RainbowSnap(int SnappingClient, CNetObj_ClientInfo &ClientInfo)
 	int Color = 0xff32;
 
 	bool RainbowHooked = GetCharacter()->m_IsRainbowHooked;
-	bool Local = SnappingClient == GetCid();
+	CPlayer *pSnapPlayer = GameServer()->m_apPlayers[SnappingClient];
 
 	// only send rainbow updates to people close to you, to reduce network traffic
-	if(GameServer()->m_apPlayers[SnappingClient] && !GetCharacter()->NetworkClipped(SnappingClient))
+	if(pSnapPlayer && !GetCharacter()->NetworkClipped(SnappingClient))
 	{
-		if(Local || GameServer()->m_aAccounts[SnappingClient].m_Configs.m_Cosmetics.m_ShowRainbow)
+		if(pSnapPlayer->ShowsCosmetic(EItemType::Rainbow, GetCid()))
 		{
 			ClientInfo.m_UseCustomColor = 1;
 			if(Cosmetics()->m_RainbowBody)
@@ -890,7 +918,7 @@ void CPlayer::RainbowSnap(int SnappingClient, CNetObj_ClientInfo &ClientInfo)
 				ClientInfo.m_ColorFeet = BaseColor + Color;
 		}
 
-		if(SnappingClient == GetCharacter()->m_PowerHookedId || GameServer()->m_aAccounts[SnappingClient].m_Configs.m_Cosmetics.m_ShowRainbow)
+		if(pSnapPlayer->ShowsCosmetic(EItemType::Rainbow, GetCharacter()->m_PowerHookedId))
 		{
 			if(RainbowHooked)
 			{
@@ -967,7 +995,8 @@ void CPlayer::OverrideName(int SnappingClient, CNetObj_ClientInfo &ClientInfo)
 		}
 	};
 
-	if(Cosmetics()->m_NameEffect != ENameEffect::None)
+	const CPlayer *pSnapPlayer = SnappingClient >= 0 ? GameServer()->m_apPlayers[SnappingClient] : nullptr;
+	if(Cosmetics()->m_NameEffect != ENameEffect::None && !(pSnapPlayer && pSnapPlayer->CosmeticsHidden()))
 	{
 		const char *pName = Server()->ClientName(m_ClientId);
 		int64_t Tick = (int64_t)Server()->Tick() - m_JoinTick;

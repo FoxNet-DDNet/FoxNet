@@ -880,11 +880,11 @@ void CGunProjectile::Snap(int SnappingClient)
 	if(!CanSnapEntityNoChar(SnappingClient))
 		return;
 
-	bool SeesCosmetic = SnappingClient == SERVER_DEMO_CLIENT || SnappingClient == m_Owner;
+	bool SeesCosmetic = SnappingClient == SERVER_DEMO_CLIENT;
 	if(!SeesCosmetic)
 	{
 		CPlayer *pSnapPl = GameServer()->m_apPlayers[SnappingClient];
-		SeesCosmetic = pSnapPl && pSnapPl->Acc()->m_Configs.m_Cosmetics.m_ShowGuns;
+		SeesCosmetic = pSnapPl && pSnapPl->ShowsCosmetic(EItemType::Gun, m_Owner);
 	}
 
 	if(SeesCosmetic)

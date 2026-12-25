@@ -123,6 +123,7 @@ public:
 
 	virtual void OnGameInfoSnap(int ClientId, CNetObj_GameInfo *pGameInfoObj, CNetObj_GameInfoEx *pGameInfoEx) {}
 
+	[[nodiscard]] virtual bool HidesCosmetics(int ClientId) const { return false; }
 	virtual int ShowOthers(CPlayer *pPlayer) { return -1; }
 	virtual bool CanUseCommand(CPlayer *pPlayer, const char *pCommand) { return true; }
 	virtual bool CanSpectateId(CPlayer *pPlayer, CPlayer *pTarget) { return true; }

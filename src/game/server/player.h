@@ -549,6 +549,10 @@ public:
 	CInventory *Inv();
 	CCosmetics *Cosmetics();
 
+	// Whether the zone this player is in hides every cosmetic from them
+	bool CosmeticsHidden() const;
+	bool ShowsCosmetic(EItemType Type, int Owner);
+
 	bool m_Invisible = false;
 	bool m_Vanish = false;
 	int m_ExtraPing = 0;
