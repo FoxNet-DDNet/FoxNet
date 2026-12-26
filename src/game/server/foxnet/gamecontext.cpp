@@ -612,7 +612,7 @@ void CGameContext::OnLogin(int ClientId)
 		if(UnreadMails == 0)
 			pPlayer->SendChatFmt("Welcome back, %s!", Server()->ClientName(ClientId));
 		else
-			pPlayer->SendChatFmt("Welcome back, %s! You have %d unread mail%s", Server()->ClientName(ClientId), UnreadMails, UnreadMails == 1 ? "" : "s");
+			pPlayer->SendChatFmt("Welcome back, %s! You have %" PRIzu " unread mail%s", Server()->ClientName(ClientId), UnreadMails, UnreadMails == 1 ? "" : "s");
 	}
 
 	ClearVotes(ClientId);
