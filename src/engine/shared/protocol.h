@@ -137,6 +137,19 @@ enum
 	 * for 0.7 player mapping fake disconnect/connects
 	 */
 	MSGFLAG_NOTRANSLATE = 1 << 5,
+
+	/**
+	 * Only write message to the demos of the receiving client. This flag is server-side only.
+	 */
+	MSGFLAG_RECORD_CLIENT_ONLY = 1 << 6,
+	/**
+	 * Only write message to the manual and auto server demos. This flag is server-side only.
+	 */
+	MSGFLAG_RECORD_SERVER_ONLY = 1 << 7,
+	/**
+	 * Leave message out of the demos of finished runs. This flag is server-side only.
+	 */
+	MSGFLAG_RECORD_NO_FINISH = 1 << 8,
 };
 
 enum

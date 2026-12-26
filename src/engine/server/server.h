@@ -549,7 +549,9 @@ public:
 	const char *UploadDemo(int ClientId, int Seconds, float Time, const char *pAccountUsername, const char *pRequestedBy) override;
 	void SendReport(int AgainstId, const char *pMessage) override;
 	int m_aLastReportDemoTick[MAX_CLIENTS] = {};
-	void KeepAntibotReplays() override;
+	int m_aLastModerationDemoTick[MAX_CLIENTS] = {};
+	std::string DemoReportPayload(const char *pUsername, const char *pTitle, const char *pMessage);
+	void KeepReplays() override;
 	bool SendAntibotDemo(int ClientId, int Seconds, const char *pWebhookUrl, const char *pPayload, bool IgnoreCooldown) override;
 	void MarkAntibotDemo(int ClientId, const char *pText) override;
 	int m_aLastAntibotDemoTick[MAX_CLIENTS] = {};

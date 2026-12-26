@@ -198,12 +198,13 @@ void CRunDemoRecorder::Snapshot(int ClientId, int Tick, const void *pData, int S
 		Cancel(ClientId);
 }
 
-void CRunDemoRecorder::Message(int ClientId, const void *pData, int Size)
+void CRunDemoRecorder::Message(int ClientId, const void *pData, int Size, bool NoFinish)
 {
 	const bool Recording = IsRecording(ClientId);
 	if(!Recording && !m_aReplayActive[ClientId])
 		return;
 	CEvent Event{EEventType::MESSAGE, ClientId, Recording ? m_aGeneration[ClientId] : 0};
+	Event.m_NoFinish = NoFinish;
 	Event.m_Data.assign(static_cast<const unsigned char *>(pData), static_cast<const unsigned char *>(pData) + Size);
 	if(!TryQueue(std::move(Event)) && Recording)
 		Cancel(ClientId);
@@ -301,7 +302,7 @@ bool CRunDemoRecorder::UploadReplay(int ClientId, int Seconds, float Time, const
 	return TryQueue(std::move(Event));
 }
 
-bool CRunDemoRecorder::SendReport(int ClientId, int Seconds, const char *pPlayer, std::string Payload, const char *pWebhookUrl)
+bool CRunDemoRecorder::SendReport(int ClientId, int Seconds, const char *pPlayer, std::string Payload, const char *pWebhookUrl, bool WithMarks)
 {
 	if(!m_aReplayActive[ClientId])
 		return false;
@@ -311,6 +312,7 @@ bool CRunDemoRecorder::SendReport(int ClientId, int Seconds, const char *pPlayer
 	Event.m_Player = pPlayer;
 	Event.m_ReportPayload = std::move(Payload);
 	Event.m_ReportWebhookUrl = pWebhookUrl;
+	Event.m_WithMarks = WithMarks;
 	return TryQueue(std::move(Event));
 }
 
@@ -454,7 +456,7 @@ void CRunDemoRecorder::WriteTimelineMarkers(std::vector<char> &vHeader, const st
 void CRunDemoRecorder::HandleReplayClip(const CEvent &Event, CReplay &Replay)
 {
 	// Every other clip goes to people who must not see what the antibot found
-	const bool WithMarks = !Event.m_ReportWebhookUrl.empty();
+	const bool WithMarks = Event.m_WithMarks;
 	const auto &MarkBytes = [WithMarks](const std::vector<CMark> &vMarks, int64_t After) {
 		int64_t Bytes = 0;
 		if(WithMarks)
@@ -632,10 +634,10 @@ void CRunDemoRecorder::CloseRun(CRun &Run, bool KeepFiles)
 	}
 	if(!KeepFiles)
 	{
-		for(const std::string &Part : Run.m_vParts)
+		for(const CRunPart &Part : Run.m_vParts)
 		{
 			std::error_code Error;
-			fs::remove(fs::path(m_Folder) / Part, Error);
+			fs::remove(fs::path(m_Folder) / Part.m_File, Error);
 		}
 	}
 	Run.m_pRecorder.reset();
@@ -657,8 +659,32 @@ bool CRunDemoRecorder::StartPart(CRun &Run)
 		Run.m_pRecorder.reset();
 		return false;
 	}
-	Run.m_vParts.push_back(Filename);
+	Run.m_vParts.push_back({Filename, {}});
 	return true;
+}
+
+bool CRunDemoRecorder::CopyPart(const CRunPart &Part, const std::string &Target) const
+{
+	std::ifstream In(fs::path(m_Folder) / Part.m_File, std::ios::binary);
+	std::ofstream Out(fs::path(m_Folder) / Target, std::ios::binary);
+	std::error_code Error;
+	const uintmax_t Size = fs::file_size(fs::path(m_Folder) / Part.m_File, Error);
+	if(Error)
+		return false;
+	std::vector<char> vBuffer(Size);
+	In.read(vBuffer.data(), vBuffer.size());
+	if(!In)
+		return false;
+	int64_t Done = 0;
+	for(const CMark &Mark : Part.m_vHidden)
+	{
+		Out.write(vBuffer.data() + Done, Mark.m_Offset - Done);
+		Out.write(reinterpret_cast<const char *>(Mark.m_vChunk.data()), Mark.m_vChunk.size());
+		Done = Mark.m_Offset;
+	}
+	Out.write(vBuffer.data() + Done, vBuffer.size() - Done);
+	Out.close();
+	return Out.good();
 }
 
 void CRunDemoRecorder::CheckRollover(int ClientId, CRun &Run)
@@ -718,6 +744,12 @@ void CRunDemoRecorder::HandleEvent(const CEvent &Event)
 		return;
 	if(Event.m_Type == EEventType::SNAPSHOT)
 		Run.m_pRecorder->RecordSnapshot(Event.m_Tick, Event.m_Data.data(), static_cast<int>(Event.m_Data.size()));
+	else if(Event.m_Type == EEventType::MESSAGE && Event.m_NoFinish)
+	{
+		std::vector<unsigned char> vChunk = CDemoRecorder::EncodeMessage(Event.m_Data.data(), static_cast<int>(Event.m_Data.size()));
+		if(!vChunk.empty())
+			Run.m_vParts.back().m_vHidden.push_back({0, Run.m_pRecorder->FileSize(), std::move(vChunk)});
+	}
 	else if(Event.m_Type == EEventType::MESSAGE)
 		Run.m_pRecorder->RecordMessage(Event.m_Data.data(), static_cast<int>(Event.m_Data.size()));
 	else if(Event.m_Type == EEventType::FINISH)
@@ -769,7 +801,7 @@ void CRunDemoRecorder::HandleFinish(const CEvent &Event, CRun &Run)
 	bool Finalized = true;
 	for(size_t i = 0; i < Count; ++i)
 	{
-		const fs::path TempPath = fs::path(m_Folder) / Run.m_vParts[i];
+		const fs::path TempPath = fs::path(m_Folder) / Run.m_vParts[i].m_File;
 		char aPart[24];
 		str_format(aPart, sizeof(aPart), "_part%02" PRIzu "-of%02" PRIzu, i + 1, Count);
 		const std::string ReadyName = FinalBase + aPart;
@@ -842,12 +874,9 @@ void CRunDemoRecorder::HandleDump(const CEvent &Event, CRun &Run)
 	{
 		char aPart[24];
 		str_format(aPart, sizeof(aPart), "_part%02" PRIzu "-of%02" PRIzu, i + 1, Count);
-		const fs::path DemoPath = fs::path(m_Folder) / (FinalBase + aPart + ".demo");
-		std::error_code Error;
-		fs::copy_file(fs::path(m_Folder) / Run.m_vParts[i], DemoPath, fs::copy_options::overwrite_existing, Error);
-		if(Error)
+		if(!CopyPart(Run.m_vParts[i], FinalBase + aPart + ".demo"))
 		{
-			log_error("run_demo", "could not copy %s: %s", Run.m_vParts[i].c_str(), Error.message().c_str());
+			log_error("run_demo", "could not copy %s", Run.m_vParts[i].m_File.c_str());
 			Copied = false;
 		}
 	}

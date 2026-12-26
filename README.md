@@ -207,10 +207,10 @@ Everything FoxNet adds on top of DDNet.
 |sv_reports_playtime_bypass|Whether enough playtime skips the account age and halves the report delay|
 |sv_reports_min_playtime_for_bypass|Playtime in hours needed for that bypass|
 |dc_commands_webhook_url|Discord webhook for rcon commands|
-|dc_moderation_webhook_url|Discord webhook for moderation events|
+|dc_moderation_webhook_url|Discord webhook for moderation events, with a demo of the voted player or the rcon user who acted|
 |dc_reports_webhook_url|Discord webhook for reports|
 |dc_records_webhook_url|Discord webhook for demos of finished runs, leave empty to disable|
-|sv_demo_replay_length|Seconds of every player that are always kept recorded for upload_demo and /report, 0 to disable|
+|sv_demo_replay_length|Seconds of every player that are always kept recorded for upload_demo, /report and moderation events, 0 to disable|
 |sv_demo_full_tick_rate|Record run/player demos on every tick, independently of the clients own snap rate|
 
 ### Scripting & Command Relay

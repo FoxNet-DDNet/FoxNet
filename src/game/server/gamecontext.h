@@ -799,7 +799,9 @@ private:
 	static void ConVoteMutes(IConsole::IResult *pResult, void *pUserData);
 
 	void Whisper(int ClientId, char *pStr);
+	int ClientRecordFlag() const;
 	int WhisperRecordFlag(int ClientId) const;
+	void SendLegacyWhisper(int ClientId, const char *pText) const;
 	void WhisperId(int ClientId, int VictimId, const char *pMessage);
 	void Converse(int ClientId, char *pStr);
 	bool IsVersionBanned(int Version);

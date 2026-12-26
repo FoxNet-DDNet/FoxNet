@@ -785,6 +785,20 @@ void CGameContext::CallVote(int ClientId, const char *pDesc, const char *pCmd, c
 	Server()->SendPackMsg(&Msg, MSGFLAG_VITAL, ClientId);
 }
 
+// Packs one message for the manual and auto server demos only
+template<typename T>
+static void RecordServerMsg(IServer *pServer, const T &Msg)
+{
+	CMsgPacker Packer(&Msg);
+	Msg.Pack(&Packer);
+	pServer->SendMsg(&Packer, MSGFLAG_NOSEND | MSGFLAG_RECORD_SERVER_ONLY, SERVER_DEMO_CLIENT);
+}
+
+int CGameContext::ClientRecordFlag() const
+{
+	return g_Config.m_SvDemoChat ? MSGFLAG_RECORD_CLIENT_ONLY : MSGFLAG_NORECORD;
+}
+
 void CGameContext::SendChatTarget(int To, const char *pText, int VersionFlags) const
 {
 	CNetMsg_Sv_Chat Msg;
@@ -793,7 +807,7 @@ void CGameContext::SendChatTarget(int To, const char *pText, int VersionFlags) c
 	Msg.m_pMessage = pText;
 
 	if(g_Config.m_SvDemoChat)
-		Server()->SendPackMsg(&Msg, MSGFLAG_NOSEND, SERVER_DEMO_CLIENT);
+		RecordServerMsg(Server(), Msg);
 
 	if(To == -1)
 	{
@@ -803,7 +817,7 @@ void CGameContext::SendChatTarget(int To, const char *pText, int VersionFlags) c
 				   (!Server()->IsSixup(i) && (VersionFlags & FLAG_SIX))))
 				continue;
 
-			Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | MSGFLAG_NORECORD, i);
+			Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | ClientRecordFlag(), i);
 		}
 	}
 	else
@@ -812,7 +826,7 @@ void CGameContext::SendChatTarget(int To, const char *pText, int VersionFlags) c
 			   (!Server()->IsSixup(To) && (VersionFlags & FLAG_SIX))))
 			return;
 
-		Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | MSGFLAG_NORECORD, To);
+		Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | ClientRecordFlag(), To);
 	}
 }
 
@@ -852,7 +866,7 @@ void CGameContext::SendChat(int ChatterClientId, int Team, const char *pText, in
 
 		// pack one for the recording only
 		if(g_Config.m_SvDemoChat)
-			Server()->SendPackMsg(&Msg, MSGFLAG_NOSEND, SERVER_DEMO_CLIENT);
+			RecordServerMsg(Server(), Msg);
 
 		// send to the clients
 		for(int i = 0; i < Server()->MaxClients(); i++)
@@ -863,7 +877,7 @@ void CGameContext::SendChat(int ChatterClientId, int Team, const char *pText, in
 				    (!Server()->IsSixup(i) && (VersionFlags & FLAG_SIX));
 
 			if(!m_apPlayers[i]->m_DND && Send)
-				Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | MSGFLAG_NORECORD, i);
+				Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | ClientRecordFlag(), i);
 		}
 
 		char aBuf[sizeof(aText) + 8];
@@ -880,7 +894,7 @@ void CGameContext::SendChat(int ChatterClientId, int Team, const char *pText, in
 
 		// pack one for the recording only
 		if(g_Config.m_SvDemoChat)
-			Server()->SendPackMsg(&Msg, MSGFLAG_NOSEND, SERVER_DEMO_CLIENT);
+			RecordServerMsg(Server(), Msg);
 
 		// send to the clients
 		for(int i = 0; i < Server()->MaxClients(); i++)
@@ -891,14 +905,14 @@ void CGameContext::SendChat(int ChatterClientId, int Team, const char *pText, in
 				{
 					if(m_apPlayers[i]->GetTeam() == TEAM_SPECTATORS)
 					{
-						Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | MSGFLAG_NORECORD, i);
+						Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | ClientRecordFlag(), i);
 					}
 				}
 				else
 				{
 					if(pTeams->Team(i) == Team && m_apPlayers[i]->GetTeam() != TEAM_SPECTATORS)
 					{
-						Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | MSGFLAG_NORECORD, i);
+						Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | ClientRecordFlag(), i);
 					}
 				}
 			}
@@ -963,7 +977,7 @@ void CGameContext::SendServerAlert(const char *pMessage)
 		{
 			CNetMsg_Sv_ServerAlert Msg;
 			Msg.m_pMessage = pMessage;
-			Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | MSGFLAG_NORECORD, ClientId);
+			Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | MSGFLAG_RECORD_CLIENT_ONLY, ClientId);
 		}
 		else
 		{
@@ -974,12 +988,10 @@ void CGameContext::SendServerAlert(const char *pMessage)
 		}
 	}
 
-	// Record server alert to demos exactly once
-	// TODO: Workaround https://github.com/ddnet/ddnet/issues/11144 by using client ID 0,
-	//       otherwise the message is recorded multiple times.
+	// Record server alert to server demos exactly once
 	CNetMsg_Sv_ServerAlert Msg;
 	Msg.m_pMessage = pMessage;
-	Server()->SendPackMsg(&Msg, MSGFLAG_NOSEND, 0);
+	RecordServerMsg(Server(), Msg);
 }
 
 void CGameContext::SendModeratorAlert(int ToClientId, const char *pMessage)
@@ -992,7 +1004,7 @@ void CGameContext::SendModeratorAlert(int ToClientId, const char *pMessage)
 	{
 		CNetMsg_Sv_ModeratorAlert Msg;
 		Msg.m_pMessage = pMessage;
-		Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | MSGFLAG_NORECORD, ToClientId);
+		Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | ClientRecordFlag(), ToClientId);
 
 		if(ClientVersion < VERSION_DDNET_IMPORTANT_ALERT_DUMMY_FIXED)
 		{
@@ -1036,8 +1048,7 @@ void CGameContext::SendBroadcast(const char *pText, int ClientId, bool IsImporta
 	if(!IsImportant && m_apPlayers[ClientId]->m_LastBroadcastImportance && m_apPlayers[ClientId]->m_LastBroadcast > Server()->Tick() - Server()->TickSpeed() * 10)
 		return;
 
-	// Broadcasts to individual players are not recorded in demos
-	Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | MSGFLAG_NORECORD, ClientId);
+	Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | ClientRecordFlag(), ClientId);
 	m_apPlayers[ClientId]->m_LastBroadcast = Server()->Tick();
 	m_apPlayers[ClientId]->m_LastBroadcastImportance = IsImportant;
 }
@@ -6021,11 +6032,22 @@ void CGameContext::Whisper(int ClientId, char *pStr)
 	WhisperId(ClientId, Victim, pStr);
 }
 
-// Whispers are only recorded into the server demo when sv_demo_chat is set. Messages to 0.7 clients are
-// packed in the 0.7 format and can never be recorded into the 0.6 demo.
+// Whispers to 0.7 clients are packed in the 0.7 format and can't go into the 0.6 server demos
 int CGameContext::WhisperRecordFlag(int ClientId) const
 {
-	return g_Config.m_SvDemoChat && !Server()->IsSixup(ClientId) ? 0 : MSGFLAG_NORECORD;
+	if(!g_Config.m_SvDemoChat)
+		return MSGFLAG_NORECORD;
+	return MSGFLAG_RECORD_NO_FINISH | (Server()->IsSixup(ClientId) ? MSGFLAG_RECORD_CLIENT_ONLY : 0);
+}
+
+// For clients without whisper support
+void CGameContext::SendLegacyWhisper(int ClientId, const char *pText) const
+{
+	CNetMsg_Sv_Chat Msg;
+	Msg.m_Team = 0;
+	Msg.m_ClientId = -1;
+	Msg.m_pMessage = pText;
+	Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | WhisperRecordFlag(ClientId), ClientId);
 }
 
 void CGameContext::WhisperId(int ClientId, int VictimId, const char *pMessage)
@@ -6060,7 +6082,7 @@ void CGameContext::WhisperId(int ClientId, int VictimId, const char *pMessage)
 	else
 	{
 		str_format(aBuf, sizeof(aBuf), "[→ %s] %s", Server()->ClientName(VictimId), aCensoredMessage);
-		SendChatTarget(ClientId, aBuf);
+		SendLegacyWhisper(ClientId, aBuf);
 	}
 
 	if(!m_apPlayers[VictimId]->m_Whispers)
@@ -6078,7 +6100,7 @@ void CGameContext::WhisperId(int ClientId, int VictimId, const char *pMessage)
 	else
 	{
 		str_format(aBuf, sizeof(aBuf), "[← %s] %s", Server()->ClientName(ClientId), aCensoredMessage);
-		SendChatTarget(VictimId, aBuf);
+		SendLegacyWhisper(VictimId, aBuf);
 	}
 	if(g_Config.m_SvLogWhispers)
 		log_info("whisper", "['%s' ← '%s'] %s", Server()->ClientName(VictimId), Server()->ClientName(ClientId), pMessage);

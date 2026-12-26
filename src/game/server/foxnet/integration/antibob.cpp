@@ -192,7 +192,7 @@ void AntibobServerInstance(char *pBuf, int BufSize)
 void AntibobKeepReplays()
 {
 	if(g_AntibobContext.m_pGameServer)
-		g_AntibobContext.m_pGameServer->Server()->KeepAntibotReplays();
+		g_AntibobContext.m_pGameServer->Server()->KeepReplays();
 }
 
 bool AntibobSendDemo(int ClientId, int Seconds, const char *pWebhookUrl, const char *pPayload, bool IgnoreCooldown)

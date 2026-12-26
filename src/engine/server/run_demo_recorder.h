@@ -73,6 +73,8 @@ class CRunDemoRecorder
 		bool m_RankUnchanged = false;
 		bool m_TeamSaved = false;
 		bool m_Sixup = false;
+		bool m_NoFinish = false;
+		bool m_WithMarks = false;
 		int m_Seconds = 0;
 		std::vector<unsigned char> m_Data;
 	};
@@ -85,6 +87,20 @@ class CRunDemoRecorder
 		std::string m_ReportWebhookUrl; // Empty for the reports webhook
 	};
 
+	// A message kept beside a recording, only some of the demos get the chunk inserted at the offset.
+	struct CMark
+	{
+		int m_Tick;
+		int64_t m_Offset;
+		std::vector<unsigned char> m_vChunk;
+	};
+
+	struct CRunPart
+	{
+		std::string m_File;
+		std::vector<CMark> m_vHidden; // Not in the finish demo
+	};
+
 	struct CRun
 	{
 		uint64_t m_Generation = 0;
@@ -94,7 +110,7 @@ class CRunDemoRecorder
 		SHA256_DIGEST m_MapSha256{};
 		unsigned m_MapCrc = 0;
 		std::unique_ptr<CDemoRecorder> m_pRecorder;
-		std::vector<std::string> m_vParts;
+		std::vector<CRunPart> m_vParts;
 		bool m_Overflow = false;
 	};
 
@@ -104,15 +120,6 @@ class CRunDemoRecorder
 		int64_t m_Offset;
 	};
 
-	// A message for antibot demos only. It is never written into a segment, a clip that
-	// may show it inserts the chunk at the offset.
-	struct CMark
-	{
-		int m_Tick;
-		int64_t m_Offset;
-		std::vector<unsigned char> m_vChunk;
-	};
-
 	struct CReplaySegment
 	{
 		std::string m_File;
@@ -120,7 +127,7 @@ class CRunDemoRecorder
 		int64_t m_Size = 0;
 		int m_LastTick = -1;
 		std::vector<CKeyFrame> m_vKeyFrames;
-		std::vector<CMark> m_vMarks;
+		std::vector<CMark> m_vMarks; // For antibot demos only
 	};
 
 	// Rolling recording of the last minutes of a client, independent of runs.
@@ -194,6 +201,7 @@ class CRunDemoRecorder
 	void ResetReplay(CReplay &Replay);
 	void RemoveReplayFile(const std::string &File) const;
 	bool StartPart(CRun &Run);
+	bool CopyPart(const CRunPart &Part, const std::string &Target) const;
 	void CheckRollover(int ClientId, CRun &Run);
 	void QueueUpload(CUpload Upload) NO_THREAD_SAFETY_ANALYSIS;
 	bool Upload(const CUpload &Upload);
@@ -209,7 +217,8 @@ public:
 
 	void Start(int ClientId, const char *pNetVersion, const char *pMap, const SHA256_DIGEST &MapSha256, unsigned MapCrc);
 	void Snapshot(int ClientId, int Tick, const void *pData, int Size);
-	void Message(int ClientId, const void *pData, int Size);
+	// NoFinish keeps the message out of the finish demo, every other demo has it.
+	void Message(int ClientId, const void *pData, int Size, bool NoFinish = false);
 	void Finish(int ClientId, float Time, const char *pPlayer, std::shared_ptr<std::atomic<int>> pRank, bool RankUnchanged, const char *pAccountUsername, bool TeamSaved = false);
 	// Send a copy of the run so far to the records channel without disturbing it:
 	// the run keeps recording and still produces its own demo when it finishes.
@@ -232,9 +241,8 @@ public:
 	// A negative time means that the player is not racing.
 	bool UploadReplay(int ClientId, int Seconds, float Time, const char *pPlayer, const char *pAccountUsername, const char *pRequestedBy);
 	// Send a report with the replay attached, or without it if that fails.
-	// Goes to the reports webhook if no other one is given. Only the antibot gives one, and
-	// only then the demo contains the marks.
-	bool SendReport(int ClientId, int Seconds, const char *pPlayer, std::string Payload, const char *pWebhookUrl = "");
+	// Goes to the reports webhook if no other one is given. Only the antibot may ask for the marks.
+	bool SendReport(int ClientId, int Seconds, const char *pPlayer, std::string Payload, const char *pWebhookUrl = "", bool WithMarks = false);
 };
 
 #endif

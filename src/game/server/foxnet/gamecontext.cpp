@@ -978,7 +978,7 @@ bool CGameContext::SendServerAlert(const char *pMessage, int ClientId) const
 	{
 		CNetMsg_Sv_ServerAlert Msg;
 		Msg.m_pMessage = pMessage;
-		Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | MSGFLAG_NORECORD, ClientId);
+		Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | ClientRecordFlag(), ClientId);
 		return true;
 	}
 	return false;

@@ -1249,10 +1249,11 @@ int CServer::SendMsg(CMsgPacker *pMsg, int Flags, int ClientId)
 		// write message to demo recorders
 		if(!(Flags & MSGFLAG_NORECORD))
 		{
-			for(auto &Recorder : m_aDemoRecorder)
-				if(Recorder.IsRecording())
-					Recorder.RecordMessage(Pack6.Data(), Pack6.Size());
-			if(m_pRunDemoRecorder)
+			const bool ServerOnly = (Flags & MSGFLAG_RECORD_SERVER_ONLY) != 0;
+			for(int i = ServerOnly ? (int)RECORDER_MANUAL : 0; i < NUM_RECORDERS; i++)
+				if(m_aDemoRecorder[i].IsRecording())
+					m_aDemoRecorder[i].RecordMessage(Pack6.Data(), Pack6.Size());
+			if(m_pRunDemoRecorder && !ServerOnly)
 				for(int i = 0; i < MAX_CLIENTS; ++i)
 				{
 					const CPacker &Pack = m_aClients[i].m_Sixup ? Pack7 : Pack6;
@@ -1297,13 +1298,15 @@ int CServer::SendMsg(CMsgPacker *pMsg, int Flags, int ClientId)
 		// write message to demo recorders
 		if(!(Flags & MSGFLAG_NORECORD))
 		{
-			if(m_aDemoRecorder[ClientId].IsRecording())
+			const bool NoFinish = (Flags & MSGFLAG_RECORD_NO_FINISH) != 0;
+			if(!NoFinish && m_aDemoRecorder[ClientId].IsRecording())
 				m_aDemoRecorder[ClientId].RecordMessage(Pack.Data(), Pack.Size());
 			if(m_pRunDemoRecorder)
-				m_pRunDemoRecorder->Message(ClientId, Pack.Data(), Pack.Size());
-			if(m_aDemoRecorder[RECORDER_MANUAL].IsRecording())
+				m_pRunDemoRecorder->Message(ClientId, Pack.Data(), Pack.Size(), NoFinish);
+			const bool ClientOnly = (Flags & MSGFLAG_RECORD_CLIENT_ONLY) != 0;
+			if(!ClientOnly && m_aDemoRecorder[RECORDER_MANUAL].IsRecording())
 				m_aDemoRecorder[RECORDER_MANUAL].RecordMessage(Pack.Data(), Pack.Size());
-			if(m_aDemoRecorder[RECORDER_AUTO].IsRecording())
+			if(!ClientOnly && m_aDemoRecorder[RECORDER_AUTO].IsRecording())
 				m_aDemoRecorder[RECORDER_AUTO].RecordMessage(Pack.Data(), Pack.Size());
 		}
 
@@ -1718,6 +1721,7 @@ int CServer::DelClientCallback(int ClientId, const char *pReason, void *pUser)
 		pThis->m_pRunDemoRecorder->Abort(ClientId);
 	pThis->m_aLastRunDemoUploadTick[ClientId] = 0;
 	pThis->m_aLastReportDemoTick[ClientId] = 0;
+	pThis->m_aLastModerationDemoTick[ClientId] = 0;
 
 	str_copy(pThis->m_aDroppingName, pThis->m_aClients[ClientId].m_aName);
 	pThis->m_aClients[ClientId].m_State = CClient::STATE_EMPTY;
@@ -3963,6 +3967,8 @@ int CServer::Run()
 	m_pRegister->OnConfigChange();
 	if(g_Config.m_DcRecordsWebhookUrl[0] || g_Config.m_DcReportsWebhookUrl[0])
 		CreateRunDemoRecorder(g_Config.m_DcRecordsWebhookUrl, g_Config.m_DcReportsWebhookUrl);
+	else if(g_Config.m_DcModerationWebhookUrl[0])
+		KeepReplays();
 
 	if(m_AuthManager.IsGenerated())
 	{
@@ -4045,6 +4051,7 @@ int CServer::Run()
 					// These would lie in the future now and block demos for as long
 					std::fill(std::begin(m_aLastRunDemoUploadTick), std::end(m_aLastRunDemoUploadTick), 0);
 					std::fill(std::begin(m_aLastReportDemoTick), std::end(m_aLastReportDemoTick), 0);
+					std::fill(std::begin(m_aLastModerationDemoTick), std::end(m_aLastModerationDemoTick), 0);
 					std::fill(std::begin(m_aLastAntibotDemoTick), std::end(m_aLastAntibotDemoTick), 0);
 					Kernel()->ReregisterInterface(GameServer());
 					m_ModerationEventsReady = false;
@@ -6665,6 +6672,18 @@ void CServer::SendWebhookMessage(EWebhookCategory Category, const char *pUrl, co
 		m_WebhookNextSendAt = std::chrono::steady_clock::now() + std::chrono::seconds(10);
 }
 
+std::string CServer::DemoReportPayload(const char *pUsername, const char *pTitle, const char *pMessage)
+{
+	char aServerTitle[256];
+	str_format(aServerTitle, sizeof(aServerTitle), "server: %d%s", Port(), FormatServerInsntance(" | "));
+	const std::string Title = WebhookTitle(pTitle);
+	// Discord limits field values to 1024 characters
+	const std::string Content = str_length(pMessage) <= 1000 ?
+					    "\"fields\":[{\"name\":\"" + EscapeJsonString(Title.c_str()) + "\",\"value\":\"" + EscapeJsonString(pMessage) + "\",\"inline\":false}]" :
+					    "\"description\":\"" + EscapeJsonString(("**" + Title + "**\n" + pMessage).c_str()) + "\"";
+	return "{\"username\":\"" + std::string(pUsername) + "\",\"embeds\":[{\"title\":\"" + EscapeJsonString(WebhookTitle(aServerTitle).c_str()) + "\",\"color\":" + std::to_string(0x3498db) + "," + Content + "}],\"allowed_mentions\":{\"parse\":[]}}";
+}
+
 void CServer::SendReport(int AgainstId, const char *pMessage)
 {
 	const char *pTitle = "[REPORT] - Player";
@@ -6672,15 +6691,7 @@ void CServer::SendReport(int AgainstId, const char *pMessage)
 	const bool Cooldown = m_aLastReportDemoTick[AgainstId] && Tick() - m_aLastReportDemoTick[AgainstId] < TickSpeed() * RUN_DEMO_UPLOAD_COOLDOWN_SECONDS;
 	if(m_pRunDemoRecorder && !Cooldown && str_comp(m_pRunDemoRecorder->ReportsWebhookUrl(), g_Config.m_DcReportsWebhookUrl) == 0)
 	{
-		char aServerTitle[256];
-		str_format(aServerTitle, sizeof(aServerTitle), "server: %d%s", Port(), FormatServerInsntance(" | "));
-		const std::string Title = WebhookTitle(pTitle);
-		// Discord limits field values to 1024 characters
-		const std::string Content = str_length(pMessage) <= 1000 ?
-						    "\"fields\":[{\"name\":\"" + EscapeJsonString(Title.c_str()) + "\",\"value\":\"" + EscapeJsonString(pMessage) + "\",\"inline\":false}]" :
-						    "\"description\":\"" + EscapeJsonString(("**" + Title + "**\n" + pMessage).c_str()) + "\"";
-		std::string Payload = "{\"username\":\"Reports\",\"embeds\":[{\"title\":\"" + EscapeJsonString(WebhookTitle(aServerTitle).c_str()) + "\",\"color\":" + std::to_string(0x3498db) + "," + Content + "}],\"allowed_mentions\":{\"parse\":[]}}";
-		if(m_pRunDemoRecorder->SendReport(AgainstId, Config()->m_SvDemoReplayLength, ClientName(AgainstId), std::move(Payload)))
+		if(m_pRunDemoRecorder->SendReport(AgainstId, Config()->m_SvDemoReplayLength, ClientName(AgainstId), DemoReportPayload("Reports", pTitle, pMessage)))
 		{
 			m_aLastReportDemoTick[AgainstId] = Tick();
 			return;
@@ -6696,7 +6707,7 @@ void CServer::CreateRunDemoRecorder(const char *pRecordsWebhookUrl, const char *
 	m_pRunDemoRecorder = std::make_unique<CRunDemoRecorder>(Storage(), m_pHttp, &m_SnapshotDelta, &m_SnapshotDeltaSixup, aRunDemoFolder, pRecordsWebhookUrl, pReportsWebhookUrl, Port(), g_Config.m_SvAccountsInstance);
 }
 
-void CServer::KeepAntibotReplays()
+void CServer::KeepReplays()
 {
 	// No webhooks, runs that are already recorded the normal way have to stay that way
 	if(!m_pRunDemoRecorder && Config()->m_SvDemoReplayLength > 0)
@@ -6710,7 +6721,7 @@ bool CServer::SendAntibotDemo(int ClientId, int Seconds, const char *pWebhookUrl
 	if(!IgnoreCooldown && m_aLastAntibotDemoTick[ClientId] && Tick() - m_aLastAntibotDemoTick[ClientId] < TickSpeed() * RUN_DEMO_UPLOAD_COOLDOWN_SECONDS)
 		return false;
 	const char *pName = m_aClients[ClientId].m_State == CClient::STATE_EMPTY ? m_aDroppingName : ClientName(ClientId);
-	if(!m_pRunDemoRecorder->SendReport(ClientId, Seconds, pName, pPayload, pWebhookUrl))
+	if(!m_pRunDemoRecorder->SendReport(ClientId, Seconds, pName, pPayload, pWebhookUrl, true))
 		return false;
 	m_aLastAntibotDemoTick[ClientId] = Tick();
 	return true;
@@ -6848,8 +6859,22 @@ void CServer::SendModerationEvent(const CModerationEvent &Event)
 	}
 	if(Event.m_pReason && Event.m_pReason[0])
 		Message += "\n" + WebhookFormat::EscapeText(Event.m_pReasonLabel) + ": " + WebhookFormat::EscapeText(Event.m_pReason);
-	const std::string Title = pTitle;
-	SendWebhookMessage(EWebhookCategory::MODERATION, g_Config.m_DcModerationWebhookUrl, Message.c_str(), Title.c_str());
+
+	// Votes send the voted player, rcon actions the player who executed them
+	const bool Vote = m_RconClientId == RCON_CID_VOTE || str_comp(Event.m_pAction, "Vote kick") == 0;
+	const int RconClientId = ConnectedActor && IsRconAuthed(Event.m_ActorClientId) ? Event.m_ActorClientId : -1;
+	const int DemoClientId = Vote ? TargetClientId : RconClientId;
+	if(m_pRunDemoRecorder && DemoClientId >= 0 &&
+		(!m_aLastModerationDemoTick[DemoClientId] || Tick() - m_aLastModerationDemoTick[DemoClientId] >= TickSpeed() * RUN_DEMO_UPLOAD_COOLDOWN_SECONDS))
+	{
+		const std::string DemoMessage = Message + "\nDemo of: " + WebhookFormat::Name(ClientName(DemoClientId)) + " (" + std::to_string(DemoClientId) + ")";
+		if(m_pRunDemoRecorder->SendReport(DemoClientId, Config()->m_SvDemoReplayLength, ClientName(DemoClientId), DemoReportPayload("Moderation", pTitle, DemoMessage.c_str()), g_Config.m_DcModerationWebhookUrl))
+		{
+			m_aLastModerationDemoTick[DemoClientId] = Tick();
+			return;
+		}
+	}
+	SendWebhookMessage(EWebhookCategory::MODERATION, g_Config.m_DcModerationWebhookUrl, Message.c_str(), pTitle);
 }
 
 void CServer::UpdateWebhooks()
