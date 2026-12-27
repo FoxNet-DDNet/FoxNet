@@ -67,7 +67,7 @@ Everything FoxNet adds on top of DDNet.
 |sv_accounts_max_login_attempts|Maximum number of login attempts before a ban|
 |sv_accounts_max_register|Maximum number of accounts that can be registered per IP address|
 |sv_accounts_instance|Unique instance/region identifier for shared databases (e.g. eu-1, us-1)|
-|sv_levelup_money|How much money a player gets on level up|
+|sv_levelup_money|Minimum money a player gets on level up, scales with the XP the level needed|
 |sv_max_bet|Largest wager allowed in a gambling zone, 0 for no limit|
 |sv_pay_cooldown|Seconds a player must wait between transactions|
 |sv_pay_min_level|Level needed before a player can transfer money|

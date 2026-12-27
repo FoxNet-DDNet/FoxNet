@@ -349,7 +349,7 @@ bool CPlayer::CheckLevelUp(bool Silent)
 		Acc()->m_Level++;
 		Acc()->m_XP -= NeededXp;
 
-		GiveMoney(g_Config.m_SvLevelUpMoney, false);
+		GiveMoney(std::max<int64_t>(g_Config.m_SvLevelUpMoney, NeededXp * 8), false);
 		LeveledUp = true;
 
 		class CReward
