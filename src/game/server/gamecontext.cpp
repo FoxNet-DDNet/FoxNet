@@ -2743,6 +2743,7 @@ void CGameContext::OnCallVoteNetMessage(const CNetMsg_Cl_CallVote *pMsg, int Cli
 				else
 					str_copy(aDesc, pMsg->m_pValue);
 				str_copy(aCmd, "map_vote_lock");
+				str_format(aChatmsg, sizeof(aChatmsg), "'%s' called vote to change server option '%s' (%s)", Server()->ClientName(ClientId), aDesc, aReason);
 			}
 
 			if(!IsValid)
