@@ -36,6 +36,7 @@
 #include <ctime>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <random>
 #include <string>
 #include <thread>
@@ -229,8 +230,13 @@ void CAccounts::ConPayMoney(IConsole::IResult *pResult, void *pUserData)
 		return;
 	}
 
-	const int64_t Amount = pResult->GetInteger64(1);
-	pPlayer->PayMoney(pVictim, Amount);
+	const std::optional<int64_t> Amount = ParseMoneyValue(pResult->GetString(1));
+	if(!Amount.has_value())
+	{
+		pPlayer->SendChat("You need to write a valid amount.");
+		return;
+	}
+	pPlayer->PayMoney(pVictim, Amount.value());
 }
 
 void CAccounts::ConGiveMoney(IConsole::IResult *pResult, void *pUserData)
@@ -1767,7 +1773,7 @@ void CAccounts::OnConsoleInit()
 	Console()->Register("set_level", "v[id] l[amount]", CFGFLAG_SERVER, ConSetLevel, this, "Set player' (id) level");
 	Console()->Register("set_deaths", "v[id] l[amount]", CFGFLAG_SERVER, ConSetDeaths, this, "Set player' (id) deaths");
 
-	Console()->Register("pay", "s[player] l[amount]", CFGFLAG_CHAT, ConPayMoney, this, "Pay someone money");
+	Console()->Register("pay", "s[player] s[amount]", CFGFLAG_CHAT, ConPayMoney, this, "Pay someone money");
 
 	Console()->Register("top5money", "?i[offset]", CFGFLAG_CHAT, ConTop5Money, this, "Show someones profile");
 	Console()->Register("top5level", "?i[offset]", CFGFLAG_CHAT, ConTop5Level, this, "Show someones profile");

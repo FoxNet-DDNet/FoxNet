@@ -554,9 +554,12 @@ std::optional<int64_t> ParseMoneyValue(const char *pStr)
 		{
 		case 'k': Value *= 1e3; break;
 		case 'm': Value *= 1e6; break;
+		case 'g':
 		case 'b': Value *= 1e9; break;
+		case 't': Value *= 1e12; break;
 		default: return std::nullopt;
 		}
+		Value = std::round(Value);
 	}
 
 	const double Limit = std::ldexp(1.0, 63);
