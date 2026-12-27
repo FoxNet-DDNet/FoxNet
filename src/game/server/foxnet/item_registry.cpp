@@ -428,7 +428,7 @@ void CItemRegistry::Init()
 
 	Add({EItemId::MVP, EItemType::Upgrades, "MVP", "MVP",
 		EItemFlag::Upgrade | EItemFlag::Role, EExclusiveGroup::None, 650000, 65,
-		"Grants a +3.5x boost on XP/Money\nand a 10% discount on all Items", nullptr,
+		"Grants a +3.5x boost on XP/Money\nand a 15% discount on all Items", nullptr,
 		nullptr});
 
 	// Raw Upgrades
