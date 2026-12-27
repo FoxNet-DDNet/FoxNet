@@ -59,6 +59,7 @@ enum class EItemId
 	Lovely,
 	RotatingBall,
 	Halo,
+	Tesseract,
 	Pixel,
 	PickupPet,
 	Booster,

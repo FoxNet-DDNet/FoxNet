@@ -88,6 +88,12 @@ void CItemRegistry::Init()
 		[](CPlayer &pl, const CItemConfig &, int) { pl.SetHalo(true); },
 		[](CPlayer &pl, const CItemConfig &, int) { pl.SetHalo(false); }});
 
+	Add({EItemId::Tesseract, EItemType::Effect, "Tesseract", "E_T", EItemFlag::Equippable,
+		EExclusiveGroup::None, UnbuyablePrice /*1200000*/, 90,
+		"A 4D cube folding through itself around you",
+		[](CPlayer &pl, const CItemConfig &, int) { pl.SetTesseract(true); },
+		[](CPlayer &pl, const CItemConfig &, int) { pl.SetTesseract(false); }});
+
 	Add({EItemId::Pixel, EItemType::Pet, "Pixel", "P",
 		EItemFlag::Equippable, EExclusiveGroup::Pet, 1000000, 100,
 		"A retro pixel pet that plays idle games",

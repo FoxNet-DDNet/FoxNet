@@ -3268,6 +3268,8 @@ if(SERVER)
     foxnet/cosmetics/spawn_solo_indicator.h
     foxnet/cosmetics/staff_ind.cpp
     foxnet/cosmetics/staff_ind.h
+    foxnet/cosmetics/tesseract.cpp
+    foxnet/cosmetics/tesseract.h
     foxnet/entities/custom_projectile.cpp
     foxnet/entities/custom_projectile.h
     foxnet/entities/foxnet_entity.cpp

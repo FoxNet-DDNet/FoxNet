@@ -10,6 +10,7 @@
 #include "cosmetics/rotating_ball.h"
 #include "cosmetics/pixel_pet.h"
 #include "cosmetics/staff_ind.h"
+#include "cosmetics/tesseract.h"
 #include "entities/text/text.h"
 #include "item_registry.h"
 
@@ -1137,6 +1138,16 @@ void CPlayer::SetHalo(bool Active)
 	const vec2 Pos = GetCharacter() ? GetCharacter()->GetPos() : vec2(0, 0);
 	if(Cosmetics()->m_Halo && !HasCosmeticEntity(CGameWorld::ENTTYPE_HALO))
 		new CHalo(&GameServer()->m_World, GetCid(), Pos);
+}
+
+void CPlayer::SetTesseract(bool Active)
+{
+	if(Cosmetics()->m_Tesseract == Active)
+		return;
+	Cosmetics()->m_Tesseract = Active;
+	const vec2 Pos = GetCharacter() ? GetCharacter()->GetPos() : vec2(0, 0);
+	if(Cosmetics()->m_Tesseract && !HasCosmeticEntity(CGameWorld::ENTTYPE_TESSERACT))
+		new CTesseract(&GameServer()->m_World, GetCid(), Pos);
 }
 
 void CPlayer::SetHeartHat(bool Active)

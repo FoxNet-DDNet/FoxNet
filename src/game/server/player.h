@@ -180,6 +180,7 @@ public:
 	bool m_StaffInd = false;
 	bool m_Lissajous = false;
 	bool m_Halo = false;
+	bool m_Tesseract = false;
 
 	EPetType m_PetType = EPetType::None;
 
@@ -622,6 +623,7 @@ public:
 	void SetStaffInd(bool Active);
 	void SetLissajous(bool Active);
 	void SetHalo(bool Active);
+	void SetTesseract(bool Active);
 
 	void SetRainbowBody(bool Active);
 	void SetRainbowFeet(bool Active);
