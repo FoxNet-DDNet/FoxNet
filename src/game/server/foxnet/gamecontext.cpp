@@ -653,7 +653,7 @@ bool CGameContext::PlayerAccountEligible(int ClientId) const
 		{
 			if(pAcc->m_Playtime < MinPlaytime)
 			{
-				pPlayer->SendChatFmt("You need atleast %d minutes of playtime", MinPlaytime);
+				pPlayer->SendChatFmt("You need at least %d minutes of playtime", MinPlaytime);
 				return false;
 			}
 		}

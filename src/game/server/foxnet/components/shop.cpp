@@ -64,8 +64,8 @@ void CShop::ConGiveItem(IConsole::IResult *pResult, void *pUserData)
 		return;
 
 	char aFrom[MAX_NAME_LENGTH] = "Server";
-	if(CheckClientId(ClientId))
-		str_copy(aFrom, pSelf->Server()->ClientName(ClientId));
+	if(CheckClientId(pResult->m_ClientId))
+		str_copy(aFrom, pSelf->Server()->ClientName(pResult->m_ClientId));
 
 	const char *pItemName = pResult->GetString(1);
 	pSelf->GiveItem(pPlayer, pItemName, -2, aFrom);
@@ -85,8 +85,8 @@ void CShop::ConGiveItemDays(IConsole::IResult *pResult, void *pUserData)
 	const char *pItemName = pResult->GetString(2);
 
 	char aFrom[MAX_NAME_LENGTH] = "Server";
-	if(CheckClientId(ClientId))
-		str_copy(aFrom, pSelf->Server()->ClientName(ClientId));
+	if(CheckClientId(pResult->m_ClientId))
+		str_copy(aFrom, pSelf->Server()->ClientName(pResult->m_ClientId));
 
 	pSelf->GiveItem(pPlayer, pItemName, Days, aFrom);
 }
@@ -102,8 +102,8 @@ void CShop::ConGiveItemForever(IConsole::IResult *pResult, void *pUserData)
 		return;
 
 	char aFrom[MAX_NAME_LENGTH] = "Server";
-	if(CheckClientId(ClientId))
-		str_copy(aFrom, pSelf->Server()->ClientName(ClientId));
+	if(CheckClientId(pResult->m_ClientId))
+		str_copy(aFrom, pSelf->Server()->ClientName(pResult->m_ClientId));
 
 	const char *pItemName = pResult->GetString(1);
 	pSelf->GiveItem(pPlayer, pItemName, ForeverDays, aFrom);
@@ -121,8 +121,8 @@ void CShop::ConRemoveItem(IConsole::IResult *pResult, void *pUserData)
 		return;
 
 	char aBy[MAX_NAME_LENGTH] = "Server";
-	if(CheckClientId(ClientId))
-		str_copy(aBy, pSelf->Server()->ClientName(ClientId));
+	if(CheckClientId(pResult->m_ClientId))
+		str_copy(aBy, pSelf->Server()->ClientName(pResult->m_ClientId));
 
 	const char *pItemName = pResult->GetString(1);
 	pSelf->RemoveItem(pPlayer, pItemName, aBy);
@@ -225,7 +225,7 @@ bool CShop::BuyItem(CPlayer *pPlayer, const char *pName)
 
 	if(!ItemBuyable(*pCfg))
 	{
-		pPlayer->SendChat("This item can't be bough right now.");
+		pPlayer->SendChat("This item can't be bought right now.");
 		return false;
 	}
 
@@ -237,7 +237,7 @@ bool CShop::BuyItem(CPlayer *pPlayer, const char *pName)
 	}
 	if(pAcc->m_Level < pCfg->m_MinLevel)
 	{
-		pPlayer->SendChatFmt("You need atleast Level %d to buy %s", pCfg->m_MinLevel, pCfg->m_pName);
+		pPlayer->SendChatFmt("You need at least Level %d to buy %s", pCfg->m_MinLevel, pCfg->m_pName);
 		pPlayer->SendChatFmt("You are currently Level %" PRId64, pAcc->m_Level);
 		return false;
 	}
@@ -247,7 +247,7 @@ bool CShop::BuyItem(CPlayer *pPlayer, const char *pName)
 	if(pAcc->m_Money < Price)
 	{
 		pPlayer->SendChatFmt("You don't have enough Money to buy %s", pCfg->m_pName);
-		pPlayer->SendChatFmt("You need atleast %s", FormatMoney(Price).c_str());
+		pPlayer->SendChatFmt("You need at least %s", FormatMoney(Price).c_str());
 		return false;
 	}
 
@@ -276,7 +276,7 @@ bool CShop::BuyItem(CPlayer *pPlayer, const char *pName)
 		if(!Ok)
 		{
 			pBuyer->SendChatFmt("Could not buy '%s', the purchase was not charged", pCfg->m_pName);
-			pBuyer->SendChatFmt("You need atleast %s", FormatMoney(Price).c_str());
+			pBuyer->SendChatFmt("You need at least %s", FormatMoney(Price).c_str());
 			return;
 		}
 
