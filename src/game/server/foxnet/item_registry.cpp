@@ -423,12 +423,12 @@ void CItemRegistry::Init()
 
 	Add({EItemId::VIP, EItemType::Upgrades, "VIP", "VIP",
 		EItemFlag::Upgrade | EItemFlag::Role, EExclusiveGroup::None, 300000, 40,
-		"Grants a +2.5x boost on XP/Money\nand a 5% discount on all Items", nullptr,
+		"Grants a +2.5x boost on XP/Money\nand a 5% discount on all Items\nStacks with MVP", nullptr,
 		nullptr});
 
 	Add({EItemId::MVP, EItemType::Upgrades, "MVP", "MVP",
 		EItemFlag::Upgrade | EItemFlag::Role, EExclusiveGroup::None, 650000, 65,
-		"Grants a +3.5x boost on XP/Money\nand a 15% discount on all Items", nullptr,
+		"Grants a +3.5x boost on XP/Money\nand a 15% discount on all Items\nStacks with VIP", nullptr,
 		nullptr});
 
 	// Raw Upgrades

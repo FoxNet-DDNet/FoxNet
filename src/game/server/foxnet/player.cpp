@@ -553,14 +553,14 @@ void CPlayer::PayMoney(CPlayer *pReceiver, int64_t Amount)
 
 int64_t CPlayer::GetDiscountedPrice(int64_t Price)
 {
-	float Discount = 0.0f;
+	int Discount = 0; // Percent
 
 	if(OwnsItem(EItemId::VIP))
-		Discount = 0.05f;
+		Discount += 5;
 	if(OwnsItem(EItemId::MVP))
-		Discount = 0.15f;
+		Discount += 15;
 
-	return (int64_t)(Price * (1.0f - Discount));
+	return Price * (100 - Discount) / 100;
 }
 
 bool CPlayer::CanUseMoney()
