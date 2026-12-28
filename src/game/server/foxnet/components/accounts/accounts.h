@@ -7,6 +7,7 @@
 #include <engine/shared/protocol.h>
 #include <engine/storage.h>
 
+#include <game/server/foxnet/team_settings.h>
 #include <game/server/player.h>
 
 #include <cstdint>
@@ -179,6 +180,8 @@ public:
 
 	// Vote menu page, resolved on login
 	int m_DefaultPage = -1;
+
+	CTeamSettings m_TeamSettings;
 
 	class CCosmeticConfig
 	{

@@ -22,7 +22,9 @@
 #include <game/server/foxnet/fontconvert.h>
 #include <game/server/foxnet/item_registry.h>
 #include <game/server/gamecontext.h>
+#include <game/server/gamecontroller.h>
 #include <game/server/player.h>
+#include <game/server/teams.h>
 #include <game/version.h>
 #include <game/voting.h>
 
@@ -62,6 +64,8 @@ constexpr const char *SETTINGS_0_ROTATION = "0°";
 constexpr const char *SETTINGS_90_ROTATION = "90°";
 constexpr const char *SETTINGS_180_ROTATION = "180°";
 constexpr const char *SETTINGS_270_ROTATION = "270°";
+
+constexpr const char *TEAM_LOAD_SAVED = "Change to saved settings";
 
 // Admin SubPages
 constexpr const char *ADMIN_UTIL = "Util Page";
@@ -206,6 +210,7 @@ void CVoteMenu::OnConsoleInit()
 	str_copy(m_aPages[PAGE_SHOP], ConvertToSmallCaps("Shop"));
 	str_copy(m_aPages[PAGE_INVENTORY], ConvertToSmallCaps("Inventory"));
 	str_copy(m_aPages[PAGE_MAILBOX], ConvertToSmallCaps("Mailbox"));
+	str_copy(m_aPages[PAGE_TEAM], ConvertToSmallCaps("Team Settings"));
 	str_copy(m_aPages[PAGE_ADMIN], ConvertToSmallCaps("Admin"));
 }
 
@@ -337,6 +342,26 @@ bool CVoteMenu::IsCustomVoteOption(const CNetMsg_Cl_CallVote *pMsg, int ClientId
 	if(Page == PAGE_MAIN)
 	{
 		// Nothing
+	}
+	else if(Page == PAGE_TEAM)
+	{
+		CGameTeams &Teams = GameServer()->m_pController->Teams();
+		if(IsOption(pVote, TEAM_LOAD_SAVED))
+		{
+			if(Acc.m_LoggedIn && Teams.IsCaptain(ClientId))
+				Teams.LoadSavedTeamSettings(ClientId);
+			return true;
+		}
+		for(int i = 0; i < NUM_TEAM_SETTINGS; i++)
+		{
+			if(!IsOption(pVote, g_aTeamSettingInfos[i].m_pDescription))
+				continue;
+			if(Teams.IsCaptain(ClientId))
+				Teams.ChangeTeamSetting(ClientId, (ETeamSetting)i, !Teams.TeamSettings(Teams.m_Core.Team(ClientId)).m_aAllowed[i]);
+			else
+				GameServer()->SendChatTarget(ClientId, "Only the team captain can change the team settings.");
+			return true;
+		}
 	}
 	else if(Page == PAGE_SETTINGS)
 	{
@@ -1004,6 +1029,24 @@ void CVoteMenu::UpdatePages(int ClientId)
 		if(memcmp(&pAcc->m_Inventory.m_Cosmetics, &OldAcc.m_Inventory.m_Cosmetics, sizeof(pAcc->m_Inventory.m_Cosmetics)) != 0)
 			Changes = true;
 	}
+	if(Page == PAGE_TEAM)
+	{
+		const int Revision = GameServer()->m_pController->Teams().CaptainRevision();
+		if(Revision != m_aClientData[ClientId].m_CaptainRevision)
+		{
+			m_aClientData[ClientId].m_CaptainRevision = Revision;
+			Changes = true;
+		}
+	}
+	if(Page == PAGE_MAIN)
+	{
+		const bool Listed = IsPageAllowed(ClientId, PAGE_TEAM);
+		if(Listed != m_aClientData[ClientId].m_TeamPageListed)
+		{
+			m_aClientData[ClientId].m_TeamPageListed = Listed;
+			Changes = true;
+		}
+	}
 	if(Page == PAGE_BOOSTERS)
 	{
 		// Refresh once per second so the cycling Server Booster credit and the
@@ -1044,6 +1087,12 @@ bool CVoteMenu::IsPageAllowed(int ClientId, int Page) const
 
 	if(pAcc->m_LoggedIn && (Page == PAGE_INVENTORY || Page == PAGE_MAILBOX || Page == PAGE_SHOP || Page == PAGE_BOOSTERS))
 		return true;
+
+	if(Page == PAGE_TEAM)
+	{
+		const CGameTeams &Teams = GameServer()->m_pController->Teams();
+		return Teams.CaptainAvailable(Teams.m_Core.Team(ClientId));
+	}
 
 	// The page disappears once December is over
 	if(Page == PAGE_ADVENT)
@@ -1091,6 +1140,7 @@ void CVoteMenu::PrepareVoteOptions(int ClientId)
 	case PAGE_QUESTS: PrepareQuests(ClientId); break;
 	case PAGE_VOTES: PrepareNormalVotes(ClientId); break;
 	case PAGE_SETTINGS: PrepareSettings(ClientId); break;
+	case PAGE_TEAM: PrepareTeam(ClientId); break;
 	case PAGE_MAILBOX: PrepareMailbox(ClientId); break;
 	case PAGE_SHOP: PrepareShop(ClientId); break;
 	case PAGE_INVENTORY: PrepareInventory(ClientId); break;
@@ -1737,6 +1787,57 @@ void CVoteMenu::PrepareSettings(int ClientId)
 		AddVoteCheckBox(SETTINGS_180_ROTATION, pAcc->m_Configs.m_HatItemFlags == (PICKUPFLAG_XFLIP | PICKUPFLAG_YFLIP));
 		AddVoteCheckBox(SETTINGS_270_ROTATION, pAcc->m_Configs.m_HatItemFlags == PICKUPFLAG_ROTATE);
 	}
+}
+
+void CVoteMenu::PrepareTeam(int ClientId)
+{
+	if(!IsPageAllowed(ClientId, PAGE_TEAM))
+	{
+		AddVoteText("You are not in a team.");
+		return;
+	}
+
+	const CGameTeams &Teams = GameServer()->m_pController->Teams();
+	const int Team = Teams.m_Core.Team(ClientId);
+	if(!Teams.HasCaptain(Team))
+	{
+		AddVoteText("Your team has no captain.");
+		AddVoteText("Use /teamcaptain to become captain.");
+		return;
+	}
+
+	AddVoteText(ConvertToSmallCaps("Team Settings:"));
+	for(int i = 0; i < NUM_TEAM_SETTINGS; i++)
+		AddVoteCheckBox(g_aTeamSettingInfos[i].m_pDescription, Teams.TeamSettings(Team).m_aAllowed[i]);
+
+	const CAccountSession &Acc = GameServer()->m_aAccounts[ClientId];
+	if(Acc.m_LoggedIn && Teams.IsCaptain(ClientId) && Acc.m_Configs.m_TeamSettings != Teams.TeamSettings(Team))
+	{
+		AddVoteSeparator();
+		AddVoteText(TEAM_LOAD_SAVED, EPrefix::SMALL_GREATER_THAN);
+	}
+
+	AddVoteSeparator();
+	AddVoteText(ConvertToSmallCaps("╭────────  Captain:"));
+	const int Captain = Teams.Captain(Team);
+	if(Captain >= 0)
+		AddVoteText(Server()->ClientName(Captain), EPrefix::LONG_LINE);
+
+	AddVoteText(ConvertToSmallCaps("├───────  Promoted:"));
+	size_t NumPromoted = 0;
+	for(int i = 0; i < MAX_CLIENTS; i++)
+	{
+		if(Teams.m_Core.Team(i) == Team && Teams.IsPromoted(i))
+		{
+			AddVoteText(Server()->ClientName(i), EPrefix::LONG_LINE);
+			NumPromoted++;
+		}
+	}
+	if(NumPromoted == 0)
+		AddVoteText("No one is promoted.", EPrefix::LONG_LINE);
+
+
+	AddVoteText("╰────────────────────");
 }
 
 void CVoteMenu::PrepareMailbox(int ClientId)

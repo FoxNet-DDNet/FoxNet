@@ -1463,6 +1463,216 @@ void CGameContext::ConNewWorm(IConsole::IResult *pResult, void *pUserData)
 	new CWorm(&pSelf->m_World, pPlayer->MultiMapIdx(), Pos, Config); // NOLINT(clang-analyzer-unix.Malloc)
 }
 
+static bool CheckCaptainTeam(const CGameTeams &Teams, int Team)
+{
+	if(!g_Config.m_SvTeamCaptain)
+	{
+		log_info("chatresp", "Team captains are disabled on this server.");
+		return false;
+	}
+	if(!Teams.CaptainAvailable(Team))
+	{
+		log_info("chatresp", "Join a team first.");
+		return false;
+	}
+	return true;
+}
+
+static int FindTeamMember(CGameContext *pSelf, const char *pName, int ClientId)
+{
+	const CGameTeams &Teams = pSelf->m_pController->Teams();
+	const int Target = pSelf->FindClientIdByName(pName).value_or(-1);
+	if(Target == -1)
+		log_info("chatresp", "Player not found");
+	else if(Target == ClientId)
+		log_info("chatresp", "You can't use this on yourself");
+	else if(Teams.m_Core.Team(Target) != Teams.m_Core.Team(ClientId))
+		log_info("chatresp", "Player is on a different team");
+	else
+		return Target;
+	return -1;
+}
+
+void CGameContext::ConTeamCaptain(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameContext *pSelf = (CGameContext *)pUserData;
+	const int ClientId = pResult->m_ClientId;
+	if(!CheckClientId(ClientId) || !pSelf->m_apPlayers[ClientId])
+		return;
+
+	CGameTeams &Teams = pSelf->m_pController->Teams();
+	const int Team = Teams.m_Core.Team(ClientId);
+	if(!CheckCaptainTeam(Teams, Team))
+		return;
+
+	char aBuf[256];
+	if(!Teams.HasCaptain(Team))
+	{
+		if(pResult->NumArguments() > 0)
+		{
+			log_info("chatresp", "Your team has no captain yet. Use /teamcaptain without a name to become captain.");
+			return;
+		}
+		if(!Teams.CanClaimCaptain(ClientId))
+		{
+			log_info("chatresp", "Only the first 3 players who joined the team can become captain.");
+			return;
+		}
+
+		Teams.SetCaptain(Team, ClientId);
+		Teams.SetTeamSettings(Team, pSelf->m_aAccounts[ClientId].m_Configs.m_TeamSettings);
+		str_format(aBuf, sizeof(aBuf), "'%s' is now the team captain.", pSelf->Server()->ClientName(ClientId));
+		pSelf->SendChatTeam(Team, aBuf);
+		log_info("chatresp", "Use /teamsettings or the vote menu to change what members can do. See also /promote, /demote and /kick.");
+		return;
+	}
+
+	if(!Teams.IsCaptain(ClientId))
+	{
+		const int Captain = Teams.Captain(Team);
+		str_format(aBuf, sizeof(aBuf), "Your team captain is '%s'.", Captain >= 0 ? pSelf->Server()->ClientName(Captain) : "?");
+		log_info("chatresp", "%s", aBuf);
+		return;
+	}
+	if(pResult->NumArguments() == 0)
+	{
+		log_info("chatresp", "You are the team captain. Use /teamcaptain <name> to pass on the role.");
+		return;
+	}
+
+	const int Target = FindTeamMember(pSelf, pResult->GetString(0), ClientId);
+	if(Target == -1)
+		return;
+
+	Teams.SetCaptain(Team, Target);
+	str_format(aBuf, sizeof(aBuf), "'%s' made '%s' the team captain.", pSelf->Server()->ClientName(ClientId), pSelf->Server()->ClientName(Target));
+	pSelf->SendChatTeam(Team, aBuf);
+}
+
+static void SetTeamPromotion(CGameContext *pSelf, IConsole::IResult *pResult, bool Promote)
+{
+	const int ClientId = pResult->m_ClientId;
+	if(!CheckClientId(ClientId) || !pSelf->m_apPlayers[ClientId])
+		return;
+
+	CGameTeams &Teams = pSelf->m_pController->Teams();
+	const int Team = Teams.m_Core.Team(ClientId);
+	if(!CheckCaptainTeam(Teams, Team))
+		return;
+	if(!Teams.IsCaptain(ClientId))
+	{
+		log_info("chatresp", "Only the team captain can do this.");
+		return;
+	}
+
+	const int Target = FindTeamMember(pSelf, pResult->GetString(0), ClientId);
+	if(Target == -1)
+		return;
+	if(Teams.IsPromoted(Target) == Promote)
+	{
+		log_info("chatresp", Promote ? "Player is already promoted" : "Player isn't promoted");
+		return;
+	}
+
+	Teams.SetPromoted(Target, Promote);
+	char aBuf[256];
+	str_format(aBuf, sizeof(aBuf), "'%s' %s '%s'.", pSelf->Server()->ClientName(ClientId), Promote ? "promoted" : "demoted", pSelf->Server()->ClientName(Target));
+	pSelf->SendChatTeam(Team, aBuf);
+}
+
+void CGameContext::ConTeamPromote(IConsole::IResult *pResult, void *pUserData)
+{
+	SetTeamPromotion((CGameContext *)pUserData, pResult, true);
+}
+
+void CGameContext::ConTeamDemote(IConsole::IResult *pResult, void *pUserData)
+{
+	SetTeamPromotion((CGameContext *)pUserData, pResult, false);
+}
+
+void CGameContext::ConTeamKick(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameContext *pSelf = (CGameContext *)pUserData;
+	const int ClientId = pResult->m_ClientId;
+	if(!CheckClientId(ClientId) || !pSelf->m_apPlayers[ClientId])
+		return;
+
+	CGameTeams &Teams = pSelf->m_pController->Teams();
+	const int Team = Teams.m_Core.Team(ClientId);
+	if(!CheckCaptainTeam(Teams, Team))
+		return;
+	if(!Teams.IsPrivileged(ClientId))
+	{
+		log_info("chatresp", "Only the team captain and promoted members can do this.");
+		return;
+	}
+	if(Teams.GetSaving(Team))
+	{
+		log_info("chatresp", "You can't kick while team save or load is in progress");
+		return;
+	}
+
+	const int Target = FindTeamMember(pSelf, pResult->GetString(0), ClientId);
+	if(Target == -1)
+		return;
+	if(Teams.IsPrivileged(Target) && !Teams.IsCaptain(ClientId))
+	{
+		log_info("chatresp", "You can't kick the team captain or promoted members");
+		return;
+	}
+
+	char aBuf[256];
+	str_format(aBuf, sizeof(aBuf), "'%s' kicked '%s' from the team.", pSelf->Server()->ClientName(ClientId), pSelf->Server()->ClientName(Target));
+	pSelf->SendChatTeam(Team, aBuf);
+	Teams.KickFromTeam(Target);
+}
+
+void CGameContext::ConTeamSettings(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameContext *pSelf = (CGameContext *)pUserData;
+	const int ClientId = pResult->m_ClientId;
+	if(!CheckClientId(ClientId) || !pSelf->m_apPlayers[ClientId])
+		return;
+
+	CGameTeams &Teams = pSelf->m_pController->Teams();
+	const int Team = Teams.m_Core.Team(ClientId);
+	if(!CheckCaptainTeam(Teams, Team))
+		return;
+	if(!Teams.HasCaptain(Team))
+	{
+		log_info("chatresp", "Your team has no captain. Use /teamcaptain to become captain.");
+		return;
+	}
+
+	if(pResult->NumArguments() == 0)
+	{
+		for(int i = 0; i < NUM_TEAM_SETTINGS; i++)
+			log_info("chatresp", "%s: %s (%s)", g_aTeamSettingInfos[i].m_pCommand, Teams.TeamSettings(Team).m_aAllowed[i] ? "on" : "off", g_aTeamSettingInfos[i].m_pDescription);
+		return;
+	}
+	if(!Teams.IsCaptain(ClientId))
+	{
+		log_info("chatresp", "Only the team captain can do this.");
+		return;
+	}
+
+	const char *pSetting = pResult->GetString(0);
+	if(str_comp_nocase(pSetting, "saved") == 0)
+	{
+		Teams.LoadSavedTeamSettings(ClientId);
+		return;
+	}
+	for(int i = 0; i < NUM_TEAM_SETTINGS; i++)
+	{
+		if(str_comp_nocase(pSetting, g_aTeamSettingInfos[i].m_pCommand) != 0)
+			continue;
+		const bool Allowed = pResult->NumArguments() > 1 ? pResult->GetInteger(1) != 0 : !Teams.TeamSettings(Team).m_aAllowed[i];
+		Teams.ChangeTeamSetting(ClientId, (ETeamSetting)i, Allowed);
+		return;
+	}
+	log_info("chatresp", "Unknown setting. Use /teamsettings to list them.");
+}
+
 void CGameContext::ConRepredict(IConsole::IResult *pResult, void *pUserData)
 {
 	CGameContext *pSelf = (CGameContext *)pUserData;
@@ -2219,6 +2429,13 @@ void CGameContext::RegisterFoxNetCommands()
 	
 	Console()->Register("dropweapon", "", CFGFLAG_CHAT, ConDropWeapon, this, "Drops the weapon you're currently holding");
 	Console()->Register("getweapons", "", CFGFLAG_CHAT, ConGetWeapons, this, "Gives back your hammer and gun, retrieving them if dropped");
+
+	// Team captain
+	Console()->Register("teamcaptain", "?r[player name]", CFGFLAG_CHAT, ConTeamCaptain, this, "Become the captain of your team, or pass on the role to player r");
+	Console()->Register("promote", "r[player name]", CFGFLAG_CHAT, ConTeamPromote, this, "Give a team member the same abilities as the team captain, except changing settings");
+	Console()->Register("demote", "r[player name]", CFGFLAG_CHAT, ConTeamDemote, this, "Take away the abilities of a promoted team member");
+	Console()->Register("kick", "r[player name]", CFGFLAG_CHAT, ConTeamKick, this, "Move a team member to team 0 (team captain and promoted members only)");
+	Console()->Register("teamsettings", "?s[setting] ?i['0'|'1']", CFGFLAG_CHAT, ConTeamSettings, this, "Show or change the team settings, 'saved' loads the settings saved to your account");
 
 	Console()->Register("repredict", "?i[predmargin]", CFGFLAG_CHAT, ConRepredict, this, "Recalculates the Server-Side prediction (based on Ping + pred margin)");
 

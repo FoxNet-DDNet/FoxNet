@@ -69,6 +69,7 @@ void CGameTeams::Reset()
 		if(m_pGameContext->PracticeByDefault())
 			m_aPractice[i] = true;
 		ResetRoundState(i);
+		ResetCaptain(i); // FoxNet
 	}
 }
 
@@ -253,6 +254,8 @@ void CGameTeams::OnCharacterFinish(int ClientId)
 
 void CGameTeams::Tick()
 {
+	UpdateCaptains(); // FoxNet
+
 	int Now = Server()->Tick();
 
 	for(int i = 0; i < MAX_CLIENTS; i++)
@@ -514,6 +517,8 @@ void CGameTeams::SetForceCharacterTeam(int ClientId, int Team)
 
 	if(OldTeam != Team)
 	{
+		OnMembershipChange(ClientId, OldTeam); // FoxNet
+
 		for(int LoopClientId = 0; LoopClientId < MAX_CLIENTS; ++LoopClientId)
 			if(GetPlayer(LoopClientId))
 				SendTeamsState(LoopClientId);
@@ -1417,6 +1422,15 @@ void CGameTeams::OnCharacterDeath(int ClientId, int Weapon)
 	int Team = m_Core.Team(ClientId);
 	if(GetSaving(Team))
 		return;
+
+	// <FoxNet
+	if(ClientId == m_StartKillId)
+	{
+		SetForceCharacterTeam(ClientId, Team);
+		return;
+	}
+	// FoxNet>
+
 	bool Locked = TeamLocked(Team) && Weapon != WEAPON_GAME;
 
 	// <FoxNet

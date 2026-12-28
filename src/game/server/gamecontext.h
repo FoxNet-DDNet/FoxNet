@@ -394,6 +394,7 @@ public:
 	void SendVoteSet(int ClientId);
 	void SendVoteStatus(int ClientId, int Total, int Yes, int No);
 	void AbortVoteKickOnDisconnect(int ClientId);
+	void AbortTeamVoteOnKick(int ClientId); // FoxNet
 	bool IsVetoEligible(int ClientId) const;
 
 	int m_VoteCreator;
@@ -1022,6 +1023,12 @@ private:
 
 	static void ConNewWorm(IConsole::IResult *pResult, void *pUserData);
 	static void ConCleanWorms(IConsole::IResult *pResult, void *pUserData);
+
+	static void ConTeamCaptain(IConsole::IResult *pResult, void *pUserData);
+	static void ConTeamPromote(IConsole::IResult *pResult, void *pUserData);
+	static void ConTeamDemote(IConsole::IResult *pResult, void *pUserData);
+	static void ConTeamKick(IConsole::IResult *pResult, void *pUserData);
+	static void ConTeamSettings(IConsole::IResult *pResult, void *pUserData);
 
 	static void ConRepredict(IConsole::IResult *pResult, void *pUserData);
 	static void ConPowerups(IConsole::IResult *pResult, void *pUserData);

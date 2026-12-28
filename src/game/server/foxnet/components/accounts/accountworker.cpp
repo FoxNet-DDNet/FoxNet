@@ -412,6 +412,12 @@ static bool LoadConfigs(IDbConnection *pSql, const char *pUsername, CAccConfigs 
 		else if(!str_comp(aKey, g_apAccConfigNames[CONFIG_DEFAULTPAGE]))
 			Configs.m_DefaultPage = Value;
 
+		for(int i = 0; i < NUM_TEAM_SETTINGS; i++)
+		{
+			if(!str_comp(aKey, g_aTeamSettingInfos[i].m_pConfigKey))
+				Configs.m_TeamSettings.m_aAllowed[i] = On;
+		}
+
 		if(!pSql->Step(&End, pError, ErrorSize))
 			return false;
 	}
@@ -436,6 +442,10 @@ static bool SaveConfigs(IDbConnection *pSql, const char *pUsername, const CAccCo
 		return {g_apAccConfigNames[Key], true, Value, {0, 0}};
 	};
 
+	auto TeamSetting = [&](ETeamSetting Setting) -> SCfgRow {
+		return {g_aTeamSettingInfos[(int)Setting].m_pConfigKey, false, 0, {Configs.m_TeamSettings.Allowed(Setting) ? '1' : '0', 0}};
+	};
+
 	const SCfgRow aRows[] = {
 		Boolean(CONFIG_AUTLOGIN, Configs.m_AutoLogin),
 		Boolean(CONFIG_SPAWNSOLO, Configs.m_UseSpawnSolo),
@@ -454,6 +464,14 @@ static bool SaveConfigs(IDbConnection *pSql, const char *pUsername, const CAccCo
 		Boolean(CONFIG_COSMETIC_EFFECTS, Configs.m_Cosmetics.m_ShowEffects),
 		Boolean(CONFIG_COSMETIC_PETS, Configs.m_Cosmetics.m_ShowPets),
 		Integer(CONFIG_DEFAULTPAGE, Configs.m_DefaultPage),
+		TeamSetting(ETeamSetting::INVITE),
+		TeamSetting(ETeamSetting::LOCK),
+		TeamSetting(ETeamSetting::TEAM0MODE),
+		TeamSetting(ETeamSetting::START),
+		TeamSetting(ETeamSetting::KILL),
+		TeamSetting(ETeamSetting::VOTES),
+		TeamSetting(ETeamSetting::PRACTICE),
+		TeamSetting(ETeamSetting::SAVE),
 	};
 	constexpr size_t NumRows = std::size(aRows);
 

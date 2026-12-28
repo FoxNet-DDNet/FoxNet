@@ -33,6 +33,7 @@ enum Pages
 	PAGE_INVENTORY,
 	PAGE_MAILBOX,
 	PAGE_SETTINGS,
+	PAGE_TEAM,
 	PAGE_ADMIN,
 	NUM_PAGES,
 };
@@ -178,6 +179,8 @@ class CVoteMenu : public CServerComponent
 		// Day the advent page was last drawn for, so it redraws at the rollover
 		int m_AdventDay = 0;
 		int64_t m_QuestMinute = 0;
+		int m_CaptainRevision = 0;
+		bool m_TeamPageListed = false;
 		int64_t m_aQuestCompletedToday[NUM_DAILY_QUESTS] = {};
 		bool m_EmojiSupport = false;
 
@@ -213,6 +216,7 @@ class CVoteMenu : public CServerComponent
 	void PrepareQuests(int ClientId);
 	void PrepareNormalVotes(int ClientId);
 	void PrepareSettings(int ClientId);
+	void PrepareTeam(int ClientId);
 	void PrepareMailbox(int ClientId);
 	void PrepareShop(int ClientId);
 	void PrepareInventory(int ClientId);

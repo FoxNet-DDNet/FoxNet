@@ -28,6 +28,8 @@ MACRO_CONFIG_INT(SvVoteVetoIdleTime, sv_vote_veto_idle_time, 30, 1, 9999, CFGFLA
 
 MACRO_CONFIG_INT(SvCustomVoteMenu, sv_custom_vote_menu, 1, 0, 1, CFGFLAG_SERVER, "Whether to use the custom vote menu or just show votes")
 
+MACRO_CONFIG_INT(SvTeamCaptain, sv_team_captain, 1, 0, 1, CFGFLAG_SERVER, "Whether teams can have a captain who controls the team settings (/teamcaptain)")
+
 // Accounts & Currency
 MACRO_CONFIG_INT(SvAccounts, sv_accounts, 0, 0, 1, CFGFLAG_SERVER, "Enable player accounts")
 MACRO_CONFIG_INT(SvAccountsForced, sv_accounts_forced, 0, 0, 1, CFGFLAG_SERVER, "Whether an account is necessary to play or not")

@@ -1288,6 +1288,12 @@ void CGameContext::AbortVoteKickOnDisconnect(int ClientId)
 }
 
 // <FoxNet
+void CGameContext::AbortTeamVoteOnKick(int ClientId)
+{
+	if(m_VoteCloseTime && (IsKickVote() || IsSpecVote()) && (m_VoteVictim == ClientId || m_VoteCreator == ClientId))
+		m_VoteEnforce = VOTE_ENFORCE_ABORT;
+}
+
 bool CGameContext::IsMapVote() const
 {
 	return str_find_nocase(m_aVoteCommand, "sv_map ") || str_find_nocase(m_aVoteCommand, "change_map ") || str_find_nocase(m_aVoteCommand, "random_map") || str_find_nocase(m_aVoteCommand, "random_unfinished_map");
@@ -2882,6 +2888,13 @@ void CGameContext::OnCallVoteNetMessage(const CNetMsg_Cl_CallVote *pMsg, int Cli
 		}
 		else
 		{
+			// <FoxNet
+			if(!Server()->IsRconAuthed(ClientId) && !m_pController->Teams().IsAllowed(ClientId, ETeamSetting::VOTES))
+			{
+				SendChatTarget(ClientId, "Your team captain does not allow members to start kick or pause votes");
+				return;
+			}
+			// FoxNet>
 			str_format(aChatmsg, sizeof(aChatmsg), "'%s' called for vote to kick '%s' (%s)", Server()->ClientName(ClientId), Server()->ClientName(KickId), aReason);
 			str_format(aSixupDesc, sizeof(aSixupDesc), "%2d: %s", KickId, Server()->ClientName(KickId));
 			if(!GetDDRaceTeam(ClientId))
@@ -2949,6 +2962,13 @@ void CGameContext::OnCallVoteNetMessage(const CNetMsg_Cl_CallVote *pMsg, int Cli
 			SendChatTarget(ClientId, "You can only move your team member to spectators");
 			return;
 		}
+		// <FoxNet
+		if(!Server()->IsRconAuthed(ClientId) && !m_pController->Teams().IsAllowed(ClientId, ETeamSetting::VOTES))
+		{
+			SendChatTarget(ClientId, "Your team captain does not allow members to start kick or pause votes");
+			return;
+		}
+		// FoxNet>
 
 		str_format(aSixupDesc, sizeof(aSixupDesc), "%2d: %s", SpectateId, Server()->ClientName(SpectateId));
 		if(g_Config.m_SvPauseable && g_Config.m_SvVotePause)
@@ -3366,6 +3386,14 @@ void CGameContext::OnKillNetMessage(const CNetMsg_Cl_Kill *pMsg, int ClientId)
 		SendChatTarget(ClientId, "Kill Protection enabled. If you really want to kill, type /kill");
 		return;
 	}
+
+	// <FoxNet
+	if(m_pController->Teams().KillBlocked(ClientId))
+	{
+		SendChatTarget(ClientId, "Your team captain does not allow members to kill the team.");
+		return;
+	}
+	// FoxNet>
 
 	pPlayer->m_LastKill = Server()->Tick();
 	pPlayer->KillCharacter(WEAPON_SELF);

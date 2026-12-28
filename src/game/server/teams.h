@@ -5,6 +5,7 @@
 #include <engine/shared/protocol.h>
 
 #include <game/race_state.h>
+#include <game/server/foxnet/team_settings.h>
 #include <game/server/gamecontext.h>
 #include <game/team_state.h>
 #include <game/teamscore.h>
@@ -49,6 +50,26 @@ class CGameTeams
 	void UpdateLegacyTeamMap();
 
 	CGameContext *m_pGameContext;
+
+	// <FoxNet
+	enum
+	{
+		CAPTAIN_NONE = -1,
+		CAPTAIN_PENDING = -2, // captain left, successor is picked on the next tick
+	};
+	int m_aCaptain[NUM_DDRACE_TEAMS];
+	CTeamSettings m_aTeamSettings[NUM_DDRACE_TEAMS];
+	CClientMask m_aKicked[NUM_DDRACE_TEAMS];
+	int64_t m_aJoinOrder[MAX_CLIENTS] = {};
+	int64_t m_aPromoteOrder[MAX_CLIENTS] = {}; // 0 if not promoted
+	int64_t m_OrderCounter = 0;
+	int m_CaptainRevision = 0;
+	int m_StartKillId = -1;
+
+	void ResetCaptain(int Team);
+	void OnMembershipChange(int ClientId, int OldTeam);
+	void UpdateCaptains();
+	// FoxNet>
 
 	/**
 	 * Kill the whole team.
@@ -154,6 +175,36 @@ public:
 	// out: they can be locked, saved and practiced, which is a way around every cost. Forced solo
 	// gives everyone a team of their own, so that one counts as the flock, practice aside.
 	bool MinigamesAllowed(int Team);
+
+	// Whether this team can have a captain at all
+	bool CaptainAvailable(int Team) const;
+	bool HasCaptain(int Team) const;
+	int Captain(int Team) const;
+	bool IsCaptain(int ClientId) const;
+	bool IsPromoted(int ClientId) const;
+	bool IsPrivileged(int ClientId) const;
+	bool CanClaimCaptain(int ClientId) const;
+	void SetCaptain(int Team, int ClientId);
+	void SetPromoted(int ClientId, bool Promoted);
+	int CaptainRevision() const { return m_CaptainRevision; }
+
+	const CTeamSettings &TeamSettings(int Team) const;
+	void SetTeamSettings(int Team, const CTeamSettings &Settings);
+	void ChangeTeamSetting(int ClientId, ETeamSetting Setting, bool Allowed);
+	void LoadSavedTeamSettings(int ClientId);
+	bool IsAllowed(int ClientId, ETeamSetting Setting) const;
+
+	bool KillBlocked(int ClientId) const;
+	bool StartBlocked(int ClientId) const;
+	// Kills without removing the player from an unlocked team
+	void KillAtStart(int ClientId);
+
+	bool IsKicked(int Team, int ClientId) const;
+	void SetKicked(int Team, int ClientId, bool Kicked);
+	void KickFromTeam(int ClientId);
+
+	bool PracticeVoteRunning(int Team) const;
+	void CancelPracticeVote(int Team);
 
 	bool SetMask(int ClientId, int MultiMapIdx, int Team, int ExceptId = -1, int Asker = -1, int VersionFlags = CGameContext::FLAG_SIX | CGameContext::FLAG_SIXUP, int Flags = 0);
 	bool SetMaskWithFlags(int ClientId, int MultiMapIdx, int Team, int Flags = 0) { return SetMask(ClientId, MultiMapIdx, Team, -1, -1, CGameContext::FLAG_SIX | CGameContext::FLAG_SIXUP, Flags); }

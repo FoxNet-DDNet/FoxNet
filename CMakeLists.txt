@@ -3306,6 +3306,8 @@ if(SERVER)
     foxnet/persistent_data.cpp
     foxnet/persistent_data.h
     foxnet/player.cpp
+    foxnet/team_settings.h
+    foxnet/teams.cpp
     foxnet/tune_overrides.cpp
     foxnet/tune_overrides.h
     foxnet/vehicles/snake.cpp

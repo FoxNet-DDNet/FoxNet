@@ -611,6 +611,42 @@ void CGameContext::ConPractice(IConsole::IResult *pResult, void *pUserData)
 
 	bool VotedForPractice = pResult->NumArguments() == 0 || pResult->GetInteger(0);
 
+	auto EnablePractice = [&]() {
+		Teams.SetPractice(Team, true);
+		pSelf->SendChatTeam(Team, "Practice mode enabled for your team, happy practicing!");
+		pSelf->SendChatTeam(Team, "See /practicecmdlist for a list of all available practice commands. Most commonly used ones are /telecursor, /lasttp and /rescue");
+	};
+
+	// <FoxNet
+	if(Teams.IsCaptain(pResult->m_ClientId))
+	{
+		if(!VotedForPractice)
+		{
+			if(Teams.PracticeVoteRunning(Team))
+			{
+				Teams.CancelPracticeVote(Team);
+				pSelf->SendChatTeam(Team, "The team captain cancelled the practice vote.");
+			}
+			return;
+		}
+		if(pPlayer->m_VotedForPractice)
+		{
+			EnablePractice();
+			return;
+		}
+	}
+	else if(VotedForPractice && !Teams.IsAllowed(pResult->m_ClientId, ETeamSetting::PRACTICE))
+	{
+		// members can still join a vote the captain started
+		const int Captain = Teams.Captain(Team);
+		if(Captain == -1 || !pSelf->m_apPlayers[Captain] || !pSelf->m_apPlayers[Captain]->m_VotedForPractice)
+		{
+			log_info("chatresp", "Only the team captain can start a practice vote.");
+			return;
+		}
+	}
+	// FoxNet>
+
 	if(VotedForPractice == pPlayer->m_VotedForPractice)
 		return;
 
@@ -637,11 +673,7 @@ void CGameContext::ConPractice(IConsole::IResult *pResult, void *pUserData)
 	pSelf->SendChatTeam(Team, aBuf);
 
 	if(NumCurrentVotes >= NumRequiredVotes)
-	{
-		Teams.SetPractice(Team, true);
-		pSelf->SendChatTeam(Team, "Practice mode enabled for your team, happy practicing!");
-		pSelf->SendChatTeam(Team, "See /practicecmdlist for a list of all available practice commands. Most commonly used ones are /telecursor, /lasttp and /rescue");
-	}
+		EnablePractice();
 }
 
 void CGameContext::ConUnPractice(IConsole::IResult *pResult, void *pUserData)
@@ -672,6 +704,14 @@ void CGameContext::ConUnPractice(IConsole::IResult *pResult, void *pUserData)
 		log_info("chatresp", "Team isn't in practice mode");
 		return;
 	}
+
+	// <FoxNet
+	if(!Teams.IsAllowed(pResult->m_ClientId, ETeamSetting::PRACTICE))
+	{
+		log_info("chatresp", "Only the team captain can disable practice mode.");
+		return;
+	}
+	// FoxNet>
 
 	if(Teams.GetSaving(Team))
 	{
@@ -903,6 +943,14 @@ void CGameContext::ConSave(IConsole::IResult *pResult, void *pUserData)
 		return;
 	}
 
+	// <FoxNet
+	if(!pSelf->m_pController->Teams().IsAllowed(pResult->m_ClientId, ETeamSetting::SAVE))
+	{
+		log_info("chatresp", "Your team captain does not allow members to save.");
+		return;
+	}
+	// FoxNet>
+
 	const char *pCode = "";
 	if(pResult->NumArguments() > 0)
 		pCode = pResult->GetString(0);
@@ -921,6 +969,16 @@ void CGameContext::ConLoad(IConsole::IResult *pResult, void *pUserData)
 		pSelf->SendChatTarget(pResult->m_ClientId, "Save-function is disabled on this server");
 		return;
 	}
+
+	// <FoxNet
+	// loading starts the run, so it needs the start permission too
+	const CGameTeams &Teams = pSelf->m_pController->Teams();
+	if(pResult->NumArguments() > 0 && (!Teams.IsAllowed(pResult->m_ClientId, ETeamSetting::SAVE) || !Teams.IsAllowed(pResult->m_ClientId, ETeamSetting::START)))
+	{
+		log_info("chatresp", "Your team captain does not allow members to load.");
+		return;
+	}
+	// FoxNet>
 
 	if(pResult->NumArguments() > 0)
 		pSelf->Score()->LoadTeam(pResult->GetString(0), pResult->m_ClientId);
@@ -989,6 +1047,14 @@ void CGameContext::ConLock(IConsole::IResult *pResult, void *pUserData)
 		return;
 	}
 
+	// <FoxNet
+	if(!pSelf->m_pController->Teams().IsAllowed(pResult->m_ClientId, ETeamSetting::LOCK))
+	{
+		log_info("chatresp", "Your team captain does not allow members to lock or unlock the team.");
+		return;
+	}
+	// FoxNet>
+
 	if(pSelf->ProcessSpamProtection(pResult->m_ClientId, false))
 		return;
 
@@ -1025,6 +1091,14 @@ void CGameContext::ConUnlock(IConsole::IResult *pResult, void *pUserData)
 
 	if(Team == TEAM_FLOCK || !pSelf->m_pController->Teams().IsValidTeamNumber(Team))
 		return;
+
+	// <FoxNet
+	if(!pSelf->m_pController->Teams().IsAllowed(pResult->m_ClientId, ETeamSetting::LOCK))
+	{
+		log_info("chatresp", "Your team captain does not allow members to lock or unlock the team.");
+		return;
+	}
+	// FoxNet>
 
 	if(pSelf->ProcessSpamProtection(pResult->m_ClientId, false))
 		return;
@@ -1081,6 +1155,12 @@ void CGameContext::AttemptJoinTeam(int ClientId, int Team)
 	{
 		log_info("chatresp", "You can't change teams that fast!");
 	}
+	// <FoxNet
+	else if(m_pController->Teams().IsKicked(Team, ClientId))
+	{
+		log_info("chatresp", "You were kicked from this team. The team captain has to invite you before you can join again.");
+	}
+	// FoxNet>
 	else if(Team != TEAM_FLOCK && m_pController->Teams().TeamLocked(Team) && !m_pController->Teams().IsInvited(Team, ClientId))
 	{
 		log_info("chatresp", g_Config.m_SvInvite ?
@@ -1152,12 +1232,28 @@ void CGameContext::ConInvite(IConsole::IResult *pResult, void *pUserData)
 	int Team = pController->Teams().m_Core.Team(pResult->m_ClientId);
 	if(Team != TEAM_FLOCK && pController->Teams().IsValidTeamNumber(Team))
 	{
+		// <FoxNet
+		if(!pController->Teams().IsAllowed(pResult->m_ClientId, ETeamSetting::INVITE))
+		{
+			log_info("chatresp", "Your team captain does not allow members to invite.");
+			return;
+		}
+		// FoxNet>
+
 		int Target = pSelf->FindClientIdByName(pName).value_or(-1);
 		if(Target == -1)
 		{
 			log_info("chatresp", "Player not found");
 			return;
 		}
+
+		// <FoxNet
+		if(pController->Teams().IsKicked(Team, Target) && !pController->Teams().IsPrivileged(pResult->m_ClientId))
+		{
+			log_info("chatresp", "This player was kicked, only the team captain or a promoted member can invite them.");
+			return;
+		}
+		// FoxNet>
 
 		if(pController->Teams().IsInvited(Team, Target))
 		{
@@ -1172,6 +1268,7 @@ void CGameContext::ConInvite(IConsole::IResult *pResult, void *pUserData)
 		}
 
 		pController->Teams().SetClientInvited(Team, Target, true);
+		pController->Teams().SetKicked(Team, Target, false); // FoxNet
 		pSelf->m_apPlayers[pResult->m_ClientId]->m_LastInvited = pSelf->Server()->Tick();
 
 		char aBuf[512];
@@ -1213,6 +1310,14 @@ void CGameContext::ConTeam0Mode(IConsole::IResult *pResult, void *pUserData)
 		log_info("chatresp", "This team can't have the mode changed");
 		return;
 	}
+
+	// <FoxNet
+	if(!pController->Teams().IsAllowed(pResult->m_ClientId, ETeamSetting::TEAM0MODE))
+	{
+		log_info("chatresp", "Your team captain does not allow members to change team 0 mode.");
+		return;
+	}
+	// FoxNet>
 
 	if(pController->Teams().GetTeamState(Team) != ETeamState::OPEN || pController->Teams().GetSaving(Team))
 	{
@@ -2353,6 +2458,13 @@ void CGameContext::ConProtectedKill(IConsole::IResult *pResult, void *pUserData)
 	int CurrTime = (pSelf->Server()->Tick() - pChr->m_StartTime) / pSelf->Server()->TickSpeed();
 	if(g_Config.m_SvKillProtection != 0 && CurrTime >= (60 * g_Config.m_SvKillProtection) && pChr->m_DDRaceState == ERaceState::STARTED)
 	{
+		// <FoxNet
+		if(pSelf->m_pController->Teams().KillBlocked(pResult->m_ClientId))
+		{
+			log_info("chatresp", "Your team captain does not allow members to kill the team.");
+			return;
+		}
+		// FoxNet>
 		pPlayer->KillCharacter(WEAPON_SELF);
 		pPlayer->Respawn();
 	}

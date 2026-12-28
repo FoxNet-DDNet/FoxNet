@@ -69,6 +69,14 @@ void CGameControllerDDNet::HandleCharacterTiles(CCharacter *pChr, int MultiMapId
 			pChr->Die(ClientId, WEAPON_WORLD);
 			return;
 		}
+		// <FoxNet
+		if(PlayerDDRaceState != ERaceState::FINISHED && Teams().StartBlocked(ClientId))
+		{
+			GameServer()->SendStartWarning(ClientId, "Your team captain has to start first");
+			Teams().KillAtStart(ClientId);
+			return;
+		}
+		// FoxNet>
 		if(g_Config.m_SvTeam == SV_TEAM_MANDATORY && (Team == TEAM_FLOCK || Teams().TeamSize(Team) <= 1))
 		{
 			GameServer()->SendStartWarning(ClientId, "You have to be in a team with other tees to start");
@@ -257,6 +265,11 @@ void CGameControllerDDNet::OnPlayerDisconnect(CPlayer *pPlayer, const char *pRea
 	for(int Team = TEAM_FLOCK + 1; Team < TEAM_SUPER; Team++)
 		if(Teams().IsInvited(Team, ClientId))
 			Teams().SetClientInvited(Team, ClientId, false);
+
+	// <FoxNet
+	for(int Team = TEAM_FLOCK + 1; Team < TEAM_SUPER; Team++)
+		Teams().SetKicked(Team, ClientId, false);
+	// FoxNet>
 }
 
 void CGameControllerDDNet::OnReset()
