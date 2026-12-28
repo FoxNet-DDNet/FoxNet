@@ -445,7 +445,7 @@ void CItemRegistry::Init()
 	Add({EItemId::GunAutoFireUpgrade, EItemType::Upgrades, "Gun Auto Fire Upgrade", "GAFU",
 		EItemFlag::Upgrade | EItemFlag::Equippable, EExclusiveGroup::None,
 		UnbuyablePrice /*600000*/, 80,
-		"Allows your gun to fire automatically",
+		"Hold fire to keep shooting cosmetic bullets",
 		[](CPlayer &pl, const CItemConfig &, int) { pl.Cosmetics()->m_GunAutoFire = true; },
 		[](CPlayer &pl, const CItemConfig &, int) {
 			if(pl.Cosmetics()->m_GunAutoFire)

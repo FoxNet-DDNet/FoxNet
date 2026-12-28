@@ -366,6 +366,7 @@ public:
 	void ResetTune(ETuneSource Source, CTuneParam CTuningParams::*pParam) { ResetTune(Source, CTuneOverrides::IndexOf(pParam)); }
 	void ResetTunes(ETuneSource Source);
 	void ApplyTuneOverrides(CTuningParams *pTuning) const { m_TuneOverrides.Apply(pTuning); }
+	EGunType CosmeticGunType(); // None while telegun is on
 	void UpdateCosmeticTunes();
 
 	CClientMask CosmeticMask(EItemType Type);
@@ -436,7 +437,12 @@ public:
 	int MultiMapIdx() const override { return m_pPlayer->MultiMapIdx(); }
 	CCollision *Collision() override;
 
-	void DoGunFire(vec2 ProjStartPos, vec2 Direction, vec2 MouseTarget);
+	void DoGunFire(vec2 ProjStartPos, vec2 Direction, vec2 MouseTarget, bool CosmeticOnly = false);
+	// Bullets only seen by players with gun cosmetics on, doesn't touch the reload timer
+	void CosmeticAutoFire();
+	int SnapAttackTick(int SnappingClient);
+	int m_CosmeticAttackTick = -1;
+	int m_NextCosmeticFireTick = 0;
 	float GetFireDelay(int Weapon);
 
 	vec2 GetSnappedTargetPos(int SnappingClient);

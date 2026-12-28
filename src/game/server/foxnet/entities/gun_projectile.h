@@ -20,7 +20,7 @@ class CCharacter;
 class CGunProjectile : public CEntityOwned
 {
 public:
-	CGunProjectile(CGameWorld *pGameWorld, int Owner, vec2 Pos, vec2 Dir, vec2 MouseTarget, int Span);
+	CGunProjectile(CGameWorld *pGameWorld, int Owner, vec2 Pos, vec2 Dir, vec2 MouseTarget, int Span, bool CosmeticOnly = false);
 	~CGunProjectile() override;
 
 	void Reset() override;
@@ -50,6 +50,7 @@ private:
 	vec2 m_VanillaPrevPos;
 	bool m_VanillaDead;
 	bool m_CosmeticDead;
+	bool m_CosmeticOnly;
 
 	EGunType m_GunType;
 	bool m_PhaseGun;

@@ -605,8 +605,6 @@ void CCharacter::FireWeapon()
 		return;
 
 	// <FoxNet
-	if(GetPlayer()->Cosmetics()->m_GunAutoFire && m_Core.m_ActiveWeapon == WEAPON_GUN)
-		FullAuto = true;
 	if(const CCustomWeaponInfo *pWeaponInfo = GetCustomWeaponInfo(m_Core.m_ActiveWeapon); pWeaponInfo && pWeaponInfo->m_AutoFire)
 		FullAuto = true;
 	// FoxNet>
@@ -620,7 +618,10 @@ void CCharacter::FireWeapon()
 		WillFire = true;
 
 	if(!WillFire)
+	{
+		CosmeticAutoFire(); // FoxNet
 		return;
+	}
 
 	if(m_FreezeTime)
 	{
@@ -893,6 +894,32 @@ void CCharacter::FireWeapon()
 	}
 }
 // <FoxNet
+void CCharacter::CosmeticAutoFire()
+{
+	if(!GetPlayer()->Cosmetics()->m_GunAutoFire || GetPlayer()->CosmeticsHidden() || HasTelegunGun())
+		return;
+	if(m_Core.m_ActiveWeapon != WEAPON_GUN || !m_Core.m_aWeapons[WEAPON_GUN].m_Ammo || !(m_LatestInput.m_Fire & 1))
+		return;
+	if(m_FreezeTime || Server()->Tick() < m_NextCosmeticFireTick)
+		return;
+
+	const vec2 MouseTarget = vec2(m_LatestInput.m_TargetX, m_LatestInput.m_TargetY);
+	const vec2 Direction = normalize(MouseTarget);
+	DoGunFire(m_Pos + Direction * GetProximityRadius() * 0.75f, Direction, MouseTarget, true);
+
+	m_CosmeticAttackTick = Server()->Tick();
+	m_NextCosmeticFireTick = Server()->Tick() + std::max(1, (int)(GetFireDelay(WEAPON_GUN) * Server()->TickSpeed() / 1000));
+}
+
+int CCharacter::SnapAttackTick(int SnappingClient)
+{
+	if(m_CosmeticAttackTick <= m_AttackTick)
+		return m_AttackTick;
+	if(SnappingClient != SERVER_DEMO_CLIENT && !GameServer()->m_apPlayers[SnappingClient]->ShowsCosmetic(EItemType::Gun, GetPlayer()->GetCid()))
+		return m_AttackTick;
+	return m_CosmeticAttackTick;
+}
+
 float CCharacter::GetFireDelay(int Weapon)
 {
 	switch(Weapon)
@@ -1524,7 +1551,7 @@ void CCharacter::SnapCharacter(int SnappingClient, int MapId)
 		if(!Server()->Translate(Character.m_HookedPlayer, SnappingClient))
 			Character.m_HookedPlayer = -1;
 
-		Character.m_AttackTick = m_AttackTick;
+		Character.m_AttackTick = SnapAttackTick(SnappingClient);
 		Character.m_Direction = m_Input.m_Direction;
 		Character.m_Weapon = Weapon;
 		Character.m_AmmoCount = AmmoCount;
@@ -1561,7 +1588,7 @@ void CCharacter::SnapCharacter(int SnappingClient, int MapId)
 
 		Character.m_Tick = Tick;
 		Character.m_Emote = Emote;
-		Character.m_AttackTick = m_AttackTick;
+		Character.m_AttackTick = SnapAttackTick(SnappingClient);
 		Character.m_Direction = m_Input.m_Direction;
 		Character.m_Weapon = Weapon;
 		Character.m_AmmoCount = AmmoCount;
@@ -3363,6 +3390,8 @@ void CCharacter::HandleDash()
 
 void CCharacter::FoxNetTick()
 {
+	UpdateCosmeticTunes();
+
 	HandleSpawnSolo();
 	HandleDash();
 
@@ -3518,13 +3547,13 @@ void CCharacter::SetSpawnSolo(bool Set)
 	Teams()->m_Core.SetSpawnSolo(GetPlayer()->GetCid(), Set);
 }
 
-void CCharacter::DoGunFire(vec2 ProjStartPos, vec2 Direction, vec2 MouseTarget)
+void CCharacter::DoGunFire(vec2 ProjStartPos, vec2 Direction, vec2 MouseTarget, bool CosmeticOnly)
 {
 	if(!m_Core.m_Jetpack || !m_pPlayer->m_NinjaJetpack || m_Core.m_HasTelegunGun)
 	{
 		int Lifetime = (int)(Server()->TickSpeed() * GetCurrentTuning()->m_GunLifetime);
 
-		const EGunType GunType = GetPlayer()->Cosmetics()->m_GunType;
+		const EGunType GunType = CosmeticGunType();
 
 		// Every gun bullet is a CGunProjectile: players with no cosmetic simply get a
 		// plain bullet with the normal hit indicator, cosmetic players get their effects.
@@ -3534,7 +3563,8 @@ void CCharacter::DoGunFire(vec2 ProjStartPos, vec2 Direction, vec2 MouseTarget)
 			ProjStartPos, // Pos
 			Direction, // Dir
 			MouseTarget, // InitDir
-			Lifetime); // Span
+			Lifetime, // Span
+			CosmeticOnly);
 
 		if(GunType == EGunType::Heart || GunType == EGunType::Mixed || GunType == EGunType::Spooky || GunType == EGunType::Randomizer)
 			GameServer()->CreateSound(m_Pos, SOUND_PICKUP_HEALTH, CosmeticMask(EItemType::Gun));
@@ -3542,7 +3572,8 @@ void CCharacter::DoGunFire(vec2 ProjStartPos, vec2 Direction, vec2 MouseTarget)
 			GameServer()->CreateSound(m_Pos, SOUND_HOOK_LOOP, CosmeticMask(EItemType::Gun));
 		else
 			GameServer()->CreateSound(m_Pos, SOUND_GUN_FIRE, CosmeticMask(EItemType::Gun));
-		GameServer()->CreateSound(m_Pos, SOUND_GUN_FIRE, OppositeCosmeticMask(EItemType::Gun));
+		if(!CosmeticOnly)
+			GameServer()->CreateSound(m_Pos, SOUND_GUN_FIRE, OppositeCosmeticMask(EItemType::Gun));
 	}
 }
 
@@ -3630,11 +3661,16 @@ void CCharacter::OnTuneOverridesChanged()
 	m_TuneOverridesChanged = true; // sent once in the next tick
 }
 
+EGunType CCharacter::CosmeticGunType()
+{
+	return HasTelegunGun() ? EGunType::None : GetPlayer()->Cosmetics()->m_GunType;
+}
+
 void CCharacter::UpdateCosmeticTunes()
 {
 	constexpr float CubeGunFireDelayFactor = 4.0f;
 
-	if(GetPlayer()->Cosmetics()->m_GunType == EGunType::Cube)
+	if(CosmeticGunType() == EGunType::Cube)
 		ScaleTune(ETuneSource::Cosmetic, &CTuningParams::m_GunFireDelay, CubeGunFireDelayFactor);
 	else
 		ResetTune(ETuneSource::Cosmetic, &CTuningParams::m_GunFireDelay);

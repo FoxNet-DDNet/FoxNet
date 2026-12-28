@@ -32,7 +32,7 @@ constexpr float CubeMinSpin = 0.03f;
 constexpr float CubeMaxSpin = 0.07f;
 constexpr int CubeShrinkTicks = 9;
 
-CGunProjectile::CGunProjectile(CGameWorld *pGameWorld, int Owner, vec2 Pos, vec2 Dir, vec2 MouseTarget, int Span) :
+CGunProjectile::CGunProjectile(CGameWorld *pGameWorld, int Owner, vec2 Pos, vec2 Dir, vec2 MouseTarget, int Span, bool CosmeticOnly) :
 	CEntityOwned(pGameWorld, Owner, CGameWorld::ENTTYPE_GUN_PROJECTILE, Pos)
 {
 	m_Pos = Pos;
@@ -46,7 +46,8 @@ CGunProjectile::CGunProjectile(CGameWorld *pGameWorld, int Owner, vec2 Pos, vec2
 	m_SpawnTick = Server()->Tick();
 
 	m_VanillaPrevPos = Pos;
-	m_VanillaDead = false;
+	m_CosmeticOnly = CosmeticOnly;
+	m_VanillaDead = CosmeticOnly;
 	m_CosmeticDead = false;
 	m_Phasing = false;
 	m_DeathEffectTick = 0;
@@ -54,7 +55,8 @@ CGunProjectile::CGunProjectile(CGameWorld *pGameWorld, int Owner, vec2 Pos, vec2
 	CCharacter *pOwnerChar = GetCharacter();
 	m_TuneZone = pOwnerChar ? pOwnerChar->GetOverriddenTuneZone() : Collision()->IsTune(Collision()->GetMapIndex(m_Pos));
 
-	CCosmetics *pCosmetics = GetPlayer() ? GetPlayer()->Cosmetics() : nullptr;
+	const bool Telegun = pOwnerChar && pOwnerChar->HasTelegunGun();
+	CCosmetics *pCosmetics = GetPlayer() && !Telegun ? GetPlayer()->Cosmetics() : nullptr;
 	m_GunType = pCosmetics ? pCosmetics->m_GunType : EGunType::None;
 
 	if(pOwnerChar && m_GunType == EGunType::Randomizer)
@@ -406,11 +408,11 @@ void CGunProjectile::Tick()
 
 	if((pTargetChr || Collide || GLClipped) && !IsWeaponCollide)
 	{
-		if(pTargetChr)
+		if(pTargetChr && !m_CosmeticOnly)
 			pTargetChr->TakeDamage(vec2(0, 0), 0, m_Owner, WEAPON_GUN);
 
-		// Telegun
-		if(!GLClipped && pOwnerChar && pOwnerChar->HasTelegunGun())
+		// Telegun, cosmetic bullets shot before it got enabled don't teleport
+		if(!GLClipped && !m_CosmeticOnly && pOwnerChar && pOwnerChar->HasTelegunGun() && m_GunType == EGunType::None && !m_PhaseGun)
 		{
 			int MapIdx = Collision()->GetPureMapIndex(pTargetChr ? pTargetChr->m_Pos : ColPos);
 			int TileFIndex = Collision()->GetFrontTileIndex(MapIdx);
