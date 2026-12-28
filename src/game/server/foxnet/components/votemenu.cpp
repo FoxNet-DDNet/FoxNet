@@ -1460,7 +1460,7 @@ void CVoteMenu::PrepareBoosters(int ClientId)
 			if(vBoosterIds.empty())
 				BoostAmount += 1.5f;
 			else
-				BoostAmount += 0.2f;
+				BoostAmount += 0.5f;
 			vBoosterIds.push_back(i);
 		}
 	}
@@ -2449,26 +2449,27 @@ void CVoteMenu::PrepareServerInfo(int ClientId)
 	else if(SubPage == SUB_INFO_ACCOUNTS)
 	{
 		AddVoteText(ConvertToSmallCaps("╭───────    Accounts"));
-		AddVoteText("│ Accounts are used to save your");
-		AddVoteText("│ progress and earn rewards!");
+		AddVoteText("│ Accounts save your progress, money and items.");
+		AddVoteText("│ Spend money on cosmetics and more in the shop.");
+		AddVoteText("│ Rewards are sent to your mailbox.");
 		AddVoteText("├───────────────");
-		AddVoteText("│ Having an account will grant you access");
-		AddVoteText("│ to earning money and leveling up");
-		AddVoteText("│ With money you can buy items from the shop");
-		AddVoteText("├───────────────");
-		AddVoteText("│ You can view your own account or someone");
-		AddVoteText("│ elses by using '/profile <name>' in the chat");
+		AddVoteText("│ /register <name> <password> to create one");
+		AddVoteText("│ /profile <name> to view a profile");
 		AddVoteText("╰────────────────────");
 	}
 	else if(SubPage == SUB_INFO_LEVELING)
 	{
 		AddVoteText(ConvertToSmallCaps("╭───────    Leveling"));
-		AddVoteText("│ 1. You Earn XP passively every minute you're playing");
-		AddVoteText("│ 2. For Every finish, you get the amount of points as XP");
-		AddVoteText("│ 3. Powerups will randomly spawn around the map:");
-		AddVoteText("│    - They will either give you Money or XP");
+		AddVoteText("│ Earn XP by playing and finishing maps.");
+		if(g_Config.m_SvPowerUps)
+			AddVoteText("│ Powerups give XP, money or a boost for everyone.");
+		if(g_Config.m_SvDailyQuests)
+			AddVoteText("│ Complete daily quests for extra rewards.");
+		if(g_Config.m_SvDailyReward)
+			AddVoteText("│ Log in every day to build up a reward streak.");
+		AddVoteText("│ Level ups give money, some also give items.");
 		AddVoteText("├───────────────");
-		AddVoteText("│ On weekends there is a global 2x multiplier on Money and XP");
+		AddVoteText("│ 2x XP and money multiplier from Friday to Sunday");
 		AddVoteText("╰────────────────────");
 	}
 }

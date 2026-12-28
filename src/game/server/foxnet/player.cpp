@@ -1478,7 +1478,7 @@ float CPlayer::StatMultiplier()
 			if(!FoundOne)
 				Multiplier += 1.5f;
 			else
-				Multiplier += 0.5f; // Give 0.2x boost for every server booster role
+				Multiplier += 0.5f; // Give 0.5x boost for every extra server booster
 			FoundOne = true;
 		}
 	}
