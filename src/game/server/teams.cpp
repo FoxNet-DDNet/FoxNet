@@ -1011,7 +1011,7 @@ void CGameTeams::OnFinish(CPlayer *pPlayer, int TimeTicks, const char *pTimestam
 
 	// <FoxNet
 	GameServer()->m_Quests.OnRaceFinish(ClientId);
-	if(pPlayer->Acc()->m_LoggedIn && g_Config.m_SvAccounts)
+	if(pPlayer->Acc()->m_LoggedIn && g_Config.m_SvAccounts && !pPlayer->m_NotEligibleForFinish && !GameServer()->Console()->Cheated())
 	{
 		int64_t XP = 0;
 		if(GameServer()->m_MapInfoCache.m_Points > 0)
