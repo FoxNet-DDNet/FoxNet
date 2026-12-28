@@ -406,7 +406,7 @@ static bool LoadConfigs(IDbConnection *pSql, const char *pUsername, CAccConfigs 
 			Configs.m_Cosmetics.m_ShowHats = On;
 		else if(!str_comp(aKey, g_apAccConfigNames[CONFIG_COSMETIC_EFFECTS]))
 			Configs.m_Cosmetics.m_ShowEffects = On;
-		else if(!str_comp(aKey, g_apAccConfigNames[CONFIG_COSMETIC_EFFECTS]))
+		else if(!str_comp(aKey, g_apAccConfigNames[CONFIG_COSMETIC_PETS]))
 			Configs.m_Cosmetics.m_ShowPets = On;
 
 		else if(!str_comp(aKey, g_apAccConfigNames[CONFIG_DEFAULTPAGE]))
