@@ -2538,7 +2538,9 @@ void CGameContext::ConchainAccounts(IConsole::IResult *pResult, void *pUserData,
 				pSelf->m_AccountManager.AutoLogin(ClientId); // try to login all clients
 		}
 	}
-	pSelf->m_AccountManager.LogoutAllAccountsPort(pSelf->Server()->Port(), g_Config.m_SvAccountsInstance);
+	// While the config is loading there is no database yet, CAccounts::OnInit does this later
+	if(pSelf->m_pController)
+		pSelf->m_AccountManager.LogoutAllAccountsPort(pSelf->Server()->Port(), g_Config.m_SvAccountsInstance);
 }
 
 void CGameContext::ConchainResendVoteMenu(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData)
