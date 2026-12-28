@@ -578,6 +578,7 @@ void CGameContext::OnLogin(int ClientId)
 	if(!pPlayer)
 		return;
 	pPlayer->m_LastReport = Server()->Tick();
+	m_VoteUpdate = true;
 
 	// The loaded configs are copied in raw, so re-apply spawn solo through the setter
 	if(!pPlayer->Acc()->m_Configs.m_UseSpawnSolo)
@@ -627,6 +628,7 @@ void CGameContext::OnLogout(int ClientId)
 		return;
 
 	pPlayer->ForceStopLootBoxOpening();
+	m_VoteUpdate = true;
 
 	if(g_Config.m_SvAccountsForced && pPlayer->GetTeam() != TEAM_SPECTATORS)
 		pPlayer->SetTeam(TEAM_SPECTATORS, false);
@@ -635,7 +637,7 @@ void CGameContext::OnLogout(int ClientId)
 	ClearVotes(ClientId);
 }
 
-bool CGameContext::PlayerAccountEligible(int ClientId) const
+bool CGameContext::PlayerAccountEligible(int ClientId, bool Silent) const
 {
 	CPlayer *pPlayer = m_apPlayers[ClientId];
 	if(!pPlayer)
@@ -653,7 +655,8 @@ bool CGameContext::PlayerAccountEligible(int ClientId) const
 		{
 			if(pAcc->m_Playtime < MinPlaytime)
 			{
-				pPlayer->SendChatFmt("You need at least %d minutes of playtime", MinPlaytime);
+				if(!Silent)
+					pPlayer->SendChatFmt("You need at least %d minutes of playtime", MinPlaytime);
 				return false;
 			}
 		}

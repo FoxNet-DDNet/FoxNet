@@ -1118,7 +1118,7 @@ public:
 	void OnLogin(int ClientId);
 	void OnLogout(int ClientId);
 
-	bool PlayerAccountEligible(int Client) const;
+	bool PlayerAccountEligible(int ClientId, bool Silent = false) const;
 
 	void Explosion(vec2 Pos, CClientMask Mask);
 

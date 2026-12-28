@@ -1302,6 +1302,8 @@ bool CGameContext::IsVetoEligible(int ClientId) const
 	// <FoxNet
 	if(g_Config.m_SvVoteVetoMapOnly && !IsMapVote())
 		return false;
+	if(!PlayerAccountEligible(ClientId, true))
+		return false;
 	// FoxNet>
 
 	const CPlayer *pPlayer = m_apPlayers[ClientId];
@@ -1549,6 +1551,11 @@ void CGameContext::OnTick()
 											     GetPlayerChar(m_VoteCreator)->Team() != GetPlayerChar(i)->Team())))
 						continue;
 
+					// <FoxNet
+					if(!PlayerAccountEligible(i, true))
+						continue;
+					// FoxNet>
+
 					if(m_apPlayers[i]->IsAfk() && i != m_VoteCreator)
 						continue;
 
@@ -1573,7 +1580,7 @@ void CGameContext::OnTick()
 							continue;
 
 						// Count the latest vote by a non-AFK player on this IP.
-						if(!m_apPlayers[j]->IsAfk() && CurVotePos < m_apPlayers[j]->m_VotePos)
+						if(!m_apPlayers[j]->IsAfk() && PlayerAccountEligible(j, true) && CurVotePos < m_apPlayers[j]->m_VotePos)
 						{
 							CurVote = m_apPlayers[j]->m_Vote;
 							CurVotePos = m_apPlayers[j]->m_VotePos;
@@ -3002,6 +3009,15 @@ void CGameContext::OnVoteNetMessage(const CNetMsg_Cl_Vote *pMsg, int ClientId)
 			return;
 		}
 	}
+
+	// <FoxNet
+	if(!PlayerAccountEligible(ClientId))
+	{
+		if(!pPlayer->Acc()->m_LoggedIn)
+			SendChatTarget(ClientId, "You need to be logged in to vote.");
+		return;
+	}
+	// FoxNet>
 
 	const int PreviousVote = pPlayer->m_Vote;
 	pPlayer->m_Vote = pMsg->m_Vote;
@@ -6248,6 +6264,16 @@ bool CGameContext::RateLimitPlayerVote(int ClientId)
 		return true;
 
 	pPlayer->m_LastVoteTry = Now;
+
+	// <FoxNet
+	if(!PlayerAccountEligible(ClientId))
+	{
+		if(!pPlayer->Acc()->m_LoggedIn)
+			SendChatTarget(ClientId, "You need to be logged in to start a vote.");
+		return true;
+	}
+	// FoxNet>
+
 	if(m_VoteCloseTime)
 	{
 		SendChatTarget(ClientId, "Wait for current vote to end before calling a new one.");
