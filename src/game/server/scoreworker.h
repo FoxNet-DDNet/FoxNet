@@ -315,19 +315,23 @@ struct CTeamrank
 	static bool GetSqlTop5Team(IDbConnection *pSqlServer, bool *pEnd, char *pError, int ErrorSize, char (*paMessages)[512], int *StartLine, int Count);
 };
 // <FoxNet
+struct CScoreMapCacheResult : ISqlResult
+{
+	bool m_Found = false;
+	char m_aServer[64] = "";
+	char m_aMapper[128] = "";
+	int m_Points = 0;
+	int m_Stars = 0;
+	char m_aSize[8] = "";
+	char m_aTimestamp[24] = "";
+};
+
 struct CSqlMapCacheRequest : ISqlData
 {
-	CSqlMapCacheRequest(std::shared_ptr<CScorePlayerResult> pResult) :
+	CSqlMapCacheRequest(std::shared_ptr<CScoreMapCacheResult> pResult) :
 		ISqlData(std::move(pResult)) {}
 
 	char m_aMap[MAX_MAP_LENGTH];
-	char m_aServer[64];
-	char m_aMapper[128];
-	int m_Points;
-	int m_Stars;
-	char m_aSize[8];
-	char m_aTimestamp[24];
-	CGameContext *m_pGameServer;
 };
 
 struct CScoreDeletedRecordsResult : ISqlResult
@@ -416,7 +420,7 @@ struct CScoreWorker
 	static bool RestoreAllPlayerRecords(IDbConnection *pSqlServer, const ISqlData *pGameData, Write w, char *pError, int ErrorSize);
 	static bool ListDeletedRecords(IDbConnection *pSqlServer, const ISqlData *pGameData, char *pError, int ErrorSize);
 
-	static bool CacheMapInfo(IDbConnection *pSqlServer, const ISqlData *pGameData, Write w, char *pError, int ErrorSize);
+	static bool CacheMapInfo(IDbConnection *pSqlServer, const ISqlData *pGameData, char *pError, int ErrorSize);
 	// FoxNet>
 };
 

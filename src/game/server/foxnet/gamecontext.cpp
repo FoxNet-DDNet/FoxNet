@@ -34,6 +34,7 @@
 #include <game/server/gameworld.h>
 #include <game/server/player.h>
 #include <game/server/score.h>
+#include <game/server/scoreworker.h>
 #include <game/server/teams.h>
 #include <game/teamscore.h>
 #include <game/voting.h>
@@ -122,6 +123,7 @@ void CGameContext::FoxNetTick()
 		pComponent->OnTick();
 
 	HandleEffects();
+	UpdateMapInfoCache();
 
 	if(g_Config.m_SvBanSyncing)
 		BanSync();
@@ -138,6 +140,34 @@ void CGameContext::FoxNetTick()
 
 		pPlayer->HandleTelekinesis();
 	}
+}
+
+void CGameContext::UpdateMapInfoCache()
+{
+	if(m_pMapCacheResult && m_pMapCacheResult->m_Completed)
+	{
+		const std::shared_ptr<CScoreMapCacheResult> pResult = std::move(m_pMapCacheResult);
+		m_pMapCacheResult = nullptr;
+		m_MapInfoCached = pResult->m_Success;
+		if(!pResult->m_Success)
+		{
+			constexpr int RetrySeconds = 10;
+			log_error("score", "Failed to load map info, retrying in %d seconds", RetrySeconds);
+			m_NextMapInfoTry = Server()->Tick() + Server()->TickSpeed() * RetrySeconds;
+		}
+		else if(pResult->m_Found)
+		{
+			str_copy(m_MapInfoCache.m_aServer, pResult->m_aServer);
+			str_copy(m_MapInfoCache.m_aMapper, pResult->m_aMapper);
+			m_MapInfoCache.m_Points = pResult->m_Points;
+			m_MapInfoCache.m_Stars = pResult->m_Stars;
+			str_copy(m_MapInfoCache.m_aSize, pResult->m_aSize);
+			str_copy(m_MapInfoCache.m_aTimestamp, pResult->m_aTimestamp);
+		}
+	}
+
+	if(!m_MapInfoCached && !m_pMapCacheResult && Score() && g_Config.m_SvAccounts && Server()->Tick() >= m_NextMapInfoTry)
+		Score()->CacheMapInfo();
 }
 
 void CGameContext::OnFoxNetConsoleInit()
@@ -418,8 +448,11 @@ void CGameContext::FoxNetInit()
 	m_PowerUps.ClearPowerups();
 	m_BanSaveDelay = Server()->Tick() + Server()->TickSpeed() * (g_Config.m_SvBanSyncingDelay * 60);
 
-	if(Score() && g_Config.m_SvAccounts)
-		Score()->CacheMapInfo();
+	m_MapInfoCache = CCachedMapInfo();
+	m_pMapCacheResult = nullptr;
+	m_MapInfoCached = false;
+	m_NextMapInfoTry = 0;
+	UpdateMapInfoCache();
 
 	if(!m_InitRandomMap)
 	{

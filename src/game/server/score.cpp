@@ -594,15 +594,14 @@ void CScore::ListDeletedRecords(const char *pName, int Page)
 
 void CScore::CacheMapInfo()
 {
-	GameServer()->m_MapInfoCache = CGameContext::CCachedMapInfo();
+	if(GameServer()->m_pMapCacheResult)
+		return; // already in progress
 
-	auto pResult = std::make_shared<CScorePlayerResult>();
+	auto pResult = std::make_shared<CScoreMapCacheResult>();
+	GameServer()->m_pMapCacheResult = pResult;
+
 	auto Tmp = std::make_unique<CSqlMapCacheRequest>(pResult);
-
-	str_copy(Tmp->m_aMap, GameServer()->Map()->BaseName(), sizeof(Tmp->m_aMap));
-	str_copy(Tmp->m_aServer, g_Config.m_SvSqlServerName, sizeof(Tmp->m_aServer));
-	Tmp->m_pGameServer = GameServer();
-
-	m_pPool->ExecuteWrite(CScoreWorker::CacheMapInfo, std::move(Tmp), "cache map info");
+	str_copy(Tmp->m_aMap, GameServer()->Map()->BaseName());
+	m_pPool->Execute(CScoreWorker::CacheMapInfo, std::move(Tmp), "cache map info");
 }
 // FoxNet>

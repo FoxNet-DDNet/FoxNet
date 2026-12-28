@@ -73,6 +73,7 @@ class IStorage;
 struct CAntibotRoundData;
 struct CScoreRandomMapResult;
 struct CScoreDeletedRecordsResult; // FoxNet
+struct CScoreMapCacheResult; // FoxNet
 struct CScorePlayerResult;
 
 // <FoxNet
@@ -1098,6 +1099,10 @@ public:
 		char m_aSize[8] = "";
 		char m_aTimestamp[24] = "Unknown";
 	} m_MapInfoCache;
+	std::shared_ptr<CScoreMapCacheResult> m_pMapCacheResult;
+	bool m_MapInfoCached = false;
+	int m_NextMapInfoTry = 0;
+	void UpdateMapInfoCache();
 
 	bool m_InitRandomMap = false;
 	// ordered smallest to largest, used for size ranges in random map votes

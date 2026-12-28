@@ -2560,10 +2560,10 @@ bool CScoreWorker::ListDeletedRecords(IDbConnection *pSql, const ISqlData *pGame
 	}
 }
 
-bool CScoreWorker::CacheMapInfo(IDbConnection *pSqlServer, const ISqlData *pGameData, Write /*w*/, char *pError, int ErrorSize)
+bool CScoreWorker::CacheMapInfo(IDbConnection *pSqlServer, const ISqlData *pGameData, char *pError, int ErrorSize)
 {
-	const auto *pReqConst = static_cast<const CSqlMapCacheRequest *>(pGameData);
-	auto *pReq = const_cast<CSqlMapCacheRequest *>(pReqConst);
+	const auto *pData = dynamic_cast<const CSqlMapCacheRequest *>(pGameData);
+	auto *pResult = dynamic_cast<CScoreMapCacheResult *>(pGameData->m_pResult.get());
 
 	char aSql[512];
 	str_format(aSql, sizeof(aSql),
@@ -2574,7 +2574,7 @@ bool CScoreWorker::CacheMapInfo(IDbConnection *pSqlServer, const ISqlData *pGame
 	if(!pSqlServer->PrepareStatement(aSql, pError, ErrorSize))
 		return false;
 
-	pSqlServer->BindString(1, pReq->m_aMap);
+	pSqlServer->BindString(1, pData->m_aMap);
 
 	bool End = true;
 	if(!pSqlServer->Step(&End, pError, ErrorSize))
@@ -2582,26 +2582,14 @@ bool CScoreWorker::CacheMapInfo(IDbConnection *pSqlServer, const ISqlData *pGame
 
 	if(!End)
 	{
-		pSqlServer->GetString(1, pReq->m_aServer, sizeof(pReq->m_aServer));
-		pSqlServer->GetString(2, pReq->m_aMapper, sizeof(pReq->m_aMapper));
-		pReq->m_Points = GetIntOrDefault(pSqlServer, 3);
-		pReq->m_Stars = GetIntOrDefault(pSqlServer, 4);
+		pResult->m_Found = true;
+		pSqlServer->GetString(1, pResult->m_aServer, sizeof(pResult->m_aServer));
+		pSqlServer->GetString(2, pResult->m_aMapper, sizeof(pResult->m_aMapper));
+		pResult->m_Points = GetIntOrDefault(pSqlServer, 3);
+		pResult->m_Stars = GetIntOrDefault(pSqlServer, 4);
 		if(!pSqlServer->IsNull(5))
-			pSqlServer->GetString(5, pReq->m_aSize, sizeof(pReq->m_aSize));
-		else
-			pReq->m_aSize[0] = '\0';
-		pSqlServer->GetString(6, pReq->m_aTimestamp, sizeof(pReq->m_aTimestamp));
-
-		if(pReq->m_pGameServer)
-		{
-			auto &Dst = pReq->m_pGameServer->m_MapInfoCache;
-			str_copy(Dst.m_aServer, pReq->m_aServer, sizeof(Dst.m_aServer));
-			str_copy(Dst.m_aMapper, pReq->m_aMapper, sizeof(Dst.m_aMapper));
-			Dst.m_Points = pReq->m_Points;
-			Dst.m_Stars = pReq->m_Stars;
-			str_copy(Dst.m_aSize, pReq->m_aSize, sizeof(Dst.m_aSize));
-			str_copy(Dst.m_aTimestamp, pReq->m_aTimestamp, sizeof(Dst.m_aTimestamp));
-		}
+			pSqlServer->GetString(5, pResult->m_aSize, sizeof(pResult->m_aSize));
+		pSqlServer->GetString(6, pResult->m_aTimestamp, sizeof(pResult->m_aTimestamp));
 	}
 
 	return true;
