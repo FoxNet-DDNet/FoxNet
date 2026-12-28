@@ -11,6 +11,7 @@
 #define CHAISCRIPT_NO_THREADS_WARNING
 #include <base/math.h>
 #include <base/str.h>
+#include <base/system.h>
 
 #include <algorithm>
 #include <chaiscript.hpp>
@@ -19,6 +20,7 @@
 #include <exception>
 #include <functional>
 #include <new> // for placement new
+#include <random>
 #include <string>
 #include <vector>
 
@@ -33,6 +35,27 @@ static const auto NAMESPACE_RE = [](chaiscript::Namespace &Re) {
 	Re["match"] = chaiscript::var(chaiscript::fun(&Regex::match));
 	Re["replace"] = chaiscript::var(chaiscript::fun(&Regex::replace));
 };
+
+using CNumber = chaiscript::Boxed_Number;
+
+// A namespace keeps one function per name, so int and double can't be separate overloads
+template<typename F, typename... Ts>
+static chaiscript::Boxed_Value CallNumeric(F &&Func, const Ts &...Args)
+{
+	if((CNumber::is_floating_point(Args.bv) || ...))
+		return chaiscript::var(Func(Args.template get_as<double>()...));
+	return chaiscript::var(Func(Args.template get_as<int>()...));
+}
+
+static int RandomRange(int Min, int Max)
+{
+	return std::uniform_int_distribution<int>(std::min(Min, Max), std::max(Min, Max))(Rng());
+}
+
+static double RandomRange(double Min, double Max)
+{
+	return std::uniform_real_distribution<double>(std::min(Min, Max), std::max(Min, Max))(Rng());
+}
 
 static const auto NAMESPACE_MATH = [](chaiscript::Namespace &Math) {
 	Math["pi"] = chaiscript::const_var(3.14159265358979323846);
@@ -52,16 +75,11 @@ static const auto NAMESPACE_MATH = [](chaiscript::Namespace &Math) {
 	Math["ceil"] = chaiscript::var(chaiscript::fun([](double x) { return ceil(x); }));
 	Math["floor"] = chaiscript::var(chaiscript::fun([](double x) { return floor(x); }));
 	Math["round"] = chaiscript::var(chaiscript::fun([](double x) { return round(x); }));
-	Math["abs"] = chaiscript::var(chaiscript::fun([](double x) { return fabs(x); }));
-	Math["abs"] = chaiscript::var(chaiscript::fun([](int x) { return std::abs(x); }));
-	Math["clamp"] = chaiscript::var(chaiscript::fun([](double val, double min, double max) { return std::clamp(val, min, max); }));
-	Math["clamp"] = chaiscript::var(chaiscript::fun([](int val, int min, int max) { return std::clamp(val, min, max); }));
-	Math["min"] = chaiscript::var(chaiscript::fun([](double a, double b) { return std::min(a, b); }));
-	Math["min"] = chaiscript::var(chaiscript::fun([](int a, int b) { return std::min(a, b); }));
-	Math["max"] = chaiscript::var(chaiscript::fun([](double a, double b) { return std::max(a, b); }));
-	Math["max"] = chaiscript::var(chaiscript::fun([](int a, int b) { return std::max(a, b); }));
-	Math["random"] = chaiscript::var(chaiscript::fun([](double min, double max) { return (double)random_float((float)min, (float)max); }));
-	Math["random"] = chaiscript::var(chaiscript::fun([](int min, int max) { return min + rand() % (max - min + 1); }));
+	Math["abs"] = chaiscript::var(chaiscript::fun([](const CNumber &x) { return CallNumeric([](auto a) { return std::abs(a); }, x); }));
+	Math["clamp"] = chaiscript::var(chaiscript::fun([](const CNumber &val, const CNumber &min, const CNumber &max) { return CallNumeric([](auto v, auto a, auto b) { return std::clamp(v, a, b); }, val, min, max); }));
+	Math["min"] = chaiscript::var(chaiscript::fun([](const CNumber &x, const CNumber &y) { return CallNumeric([](auto a, auto b) { return std::min(a, b); }, x, y); }));
+	Math["max"] = chaiscript::var(chaiscript::fun([](const CNumber &x, const CNumber &y) { return CallNumeric([](auto a, auto b) { return std::max(a, b); }, x, y); }));
+	Math["random"] = chaiscript::var(chaiscript::fun([](const CNumber &min, const CNumber &max) { return CallNumeric([](auto a, auto b) { return RandomRange(a, b); }, min, max); }));
 };
 
 static const char *ReadScript(IStorage *pStorage, const char *pFilename)

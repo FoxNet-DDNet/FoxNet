@@ -103,9 +103,10 @@ vec2 CWorm::FindTargetPos()
 			return false;
 		};
 		const auto TryNearby = [&]() -> std::optional<vec2> {
+			std::uniform_real_distribution<float> Range(-SearchRadius, SearchRadius);
 			for(int Attempt = 0; Attempt < Attempts; Attempt++)
 			{
-				const vec2 Candidate = m_Pos + vec2(random_float(-SearchRadius, SearchRadius), random_float(-SearchRadius, SearchRadius));
+				const vec2 Candidate = m_Pos + vec2(Range(Rng()), Range(Rng()));
 				if(IsValidTarget(Candidate))
 					return Candidate;
 			}
@@ -138,7 +139,7 @@ vec2 CWorm::FindTargetPos()
 
 	if(m_WormConfig.m_TargetType == EWormTargetType::RandomTee)
 	{
-		m_TargetClientId = vTargets[static_cast<size_t>(random_float() * vTargets.size()) % vTargets.size()];
+		m_TargetClientId = vTargets[std::uniform_int_distribution<size_t>(0, vTargets.size() - 1)(Rng())];
 		m_HasTarget = true;
 		return GameServer()->GetPlayerChar(m_TargetClientId)->GetPos();
 	}
