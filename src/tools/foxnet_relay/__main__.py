@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2025-2026 qxdFox
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Two-peer, durable command relay polled by local FoxNet instances."""
+"""Full-mesh, durable command relay polled by local FoxNet instances."""
 
 import hmac
 import ipaddress
@@ -13,6 +13,7 @@ import threading
 import logging
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 from urllib.error import URLError
@@ -20,16 +21,20 @@ from urllib.request import ProxyHandler, Request, build_opener
 
 from relay_http import RelayApp, jsonify, request
 
+
+def parse_peer_urls(value):
+    urls = (entry.strip().rstrip("/") for entry in value.split(","))
+    return list(dict.fromkeys(url for url in urls if url))
+
+
 NODE = os.environ.get("FOXNET_NODE_ID", "")
 ADMIN_TOKEN = os.environ.get("FOXNET_API_TOKEN", "")
 INSTANCE_TOKEN = os.environ.get("FOXNET_INSTANCE_TOKEN", "")
 PEER_TOKEN = os.environ.get("FOXNET_PEER_TOKEN", "")
-PEER_URL = os.environ.get("FOXNET_PEER_URL", "").rstrip("/")
+PEER_URLS = parse_peer_urls(os.environ.get("FOXNET_PEER_URL", ""))
 PEER_ALLOWED_IPS = os.environ.get("FOXNET_PEER_ALLOWED_IPS", "")
 LOCAL_ALLOWED_IPS = os.environ.get("FOXNET_LOCAL_ALLOWED_IPS", "127.0.0.1,::1")
 DB_FILE = Path(os.environ.get("FOXNET_DB", "foxnet-relay.sqlite3"))
-_next_peer_attempt = 0.0
-_peer_failures = 0
 _last_created_ns = 0
 _created_lock = threading.Lock()
 
@@ -60,8 +65,11 @@ def database():
 
 
 def initialize():
-    if not NODE or not ADMIN_TOKEN or not INSTANCE_TOKEN or not PEER_TOKEN or not PEER_URL or not PEER_ALLOWED_IPS:
+    if not NODE or not ADMIN_TOKEN or not INSTANCE_TOKEN or not PEER_TOKEN or not PEER_URLS or not PEER_ALLOWED_IPS:
         raise ValueError("FOXNET_NODE_ID, FOXNET_API_TOKEN, FOXNET_INSTANCE_TOKEN, FOXNET_PEER_TOKEN, FOXNET_PEER_URL and FOXNET_PEER_ALLOWED_IPS are required")
+    for url in PEER_URLS:
+        if not url.startswith(("http://", "https://")):
+            raise ValueError(f"invalid peer URL: {url}")
     for entry in PEER_ALLOWED_IPS.split(",") + LOCAL_ALLOWED_IPS.split(","):
         ipaddress.ip_address(entry.strip())
     DB_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -90,6 +98,12 @@ def initialize():
                 PRIMARY KEY(kind,target));
             CREATE TABLE IF NOT EXISTS ban_clear (
                 id INTEGER PRIMARY KEY CHECK(id=1), version TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS peers (url TEXT PRIMARY KEY);
+            CREATE TABLE IF NOT EXISTS peer_deliveries (
+                command_id TEXT NOT NULL, peer TEXT NOT NULL,
+                acked INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY(command_id, peer));
+            CREATE INDEX IF NOT EXISTS peer_delivery_due ON peer_deliveries(peer, acked);
         """)
         columns = {row[1] for row in db.execute("PRAGMA table_info(commands)")}
         if "scope" not in columns:
@@ -108,10 +122,33 @@ def initialize():
                                        WHERE replay_on_start=1 ORDER BY created,origin,id""").fetchall()
             for row in old_events:
                 apply_ban_change(db, dict(row))
+        sync_peers(db)
         global _last_created_ns
         _last_created_ns = db.execute(
             "SELECT COALESCE(MAX(created), 0) FROM commands WHERE origin=?",
             (NODE,)).fetchone()[0]
+
+
+def sync_peers(db):
+    known = {row[0] for row in db.execute("SELECT url FROM peers")}
+    for url in known.difference(PEER_URLS):
+        db.execute("DELETE FROM peer_deliveries WHERE peer=?", (url,))
+        db.execute("DELETE FROM peers WHERE url=?", (url,))
+    cleared = db.execute("SELECT version FROM ban_clear WHERE id=1").fetchone()
+    clear_id = cleared["version"].rsplit(":", 1)[1] if cleared else ""
+    for url in PEER_URLS:
+        if url in known:
+            continue
+        # Without known peers, peer_ack=0 marks unsent events from the single-peer schema.
+        db.execute("""INSERT OR IGNORE INTO peer_deliveries(command_id,peer)
+                      SELECT id,? FROM commands
+                      WHERE scope='global' AND expires>?
+                      AND (id IN (SELECT event_id FROM ban_state) OR id=?
+                           OR (? AND origin=? AND peer_ack=0))""",
+                   (url, int(time.time()), clear_id, int(not known), NODE))
+        db.execute("INSERT INTO peers(url) VALUES(?)", (url,))
+    db.execute("""UPDATE commands SET peer_ack=NOT EXISTS
+                  (SELECT 1 FROM peer_deliveries WHERE command_id=commands.id AND acked=0)""")
 
 
 def authenticated(token):
@@ -235,7 +272,7 @@ def apply_ban_change(db, event):
     return kind != "all"
 
 
-def insert_events(events):
+def insert_events(events, received=False):
     with database() as db:
         instances = [row[0] for row in db.execute("SELECT id FROM instances")]
         for event in events:
@@ -245,9 +282,12 @@ def insert_events(events):
                                 (event["id"], event["origin"], event["command"],
                                  event["created"], event["expires"], event["retry_uncertain"],
                                  event["replay_on_start"],
-                                 int(event["origin"] != NODE or event["scope"] == "local"),
+                                 int(received or event["scope"] == "local"),
                                  event["scope"], event.get("source_instance", "")))
             if result.rowcount:
+                if not received and event["scope"] == "global":
+                    db.executemany("INSERT INTO peer_deliveries(command_id,peer) VALUES(?,?)",
+                                   ((event["id"], url) for url in PEER_URLS))
                 if apply_ban_change(db, event):
                     db.executemany("INSERT INTO deliveries(command_id,instance_id) VALUES(?,?)",
                                    ((event["id"], name) for name in instances
@@ -338,6 +378,16 @@ def submit_batch():
     return jsonify(accepted=len(events), ids=[event["id"] for event in events]), 202
 
 
+def fetch_peer_instances(url, event_id):
+    peer_request = Request(url + "/api/peer/commands/" + event_id,
+                           headers={"Authorization": "Bearer " + PEER_TOKEN})
+    try:
+        with open_peer(peer_request, timeout=2) as response:
+            return json.load(response)["instances"]
+    except (URLError, TimeoutError, OSError, ValueError, KeyError):
+        return None
+
+
 @app.route("/api/commands/<event_id>", methods=["GET"])
 def status(event_id):
     if not local_authenticated():
@@ -348,18 +398,22 @@ def status(event_id):
             return jsonify(error="unknown command"), 404
         rows = db.execute("SELECT instance_id,state,attempts,error FROM deliveries WHERE command_id=?",
                           (event_id,)).fetchall()
-    remote = None
-    if event["origin"] == NODE and event["peer_ack"] and event["scope"] == "global":
-        peer_request = Request(PEER_URL + "/api/peer/commands/" + event_id,
-                               headers={"Authorization": "Bearer " + PEER_TOKEN})
-        try:
-            with open_peer(peer_request, timeout=2) as response:
-                remote = json.load(response)["instances"]
-        except (URLError, TimeoutError, OSError, ValueError, KeyError):
-            pass
+        peers = [dict(url=row["peer"], ack=bool(row["acked"]), instances=None)
+                 for row in db.execute("""SELECT peer,acked FROM peer_deliveries
+                                          WHERE command_id=? ORDER BY peer""", (event_id,))]
+    acked = [peer for peer in peers if peer["ack"]]
+    if acked:
+        with ThreadPoolExecutor(max_workers=min(len(acked), 8)) as pool:
+            results = pool.map(lambda peer: fetch_peer_instances(peer["url"], event_id), acked)
+            for peer, instances in zip(acked, results):
+                peer["instances"] = instances
+    reached = [peer for peer in acked if peer["instances"] is not None]
+    remote = [dict(row, peer=peer["url"]) for peer in reached
+              for row in peer["instances"]] if reached else None
     return jsonify(id=event_id, origin=event["origin"], scope=event["scope"],
                    peer_ack=bool(event["peer_ack"]),
-                   local_instances=[dict(row) for row in rows], peer_instances=remote)
+                   local_instances=[dict(row) for row in rows], peer_instances=remote,
+                   peers=peers)
 
 
 @app.route("/api/peer/commands/<event_id>", methods=["GET"])
@@ -389,7 +443,7 @@ def receive_peer():
             uuid.UUID(event["id"])
         except (ValueError, TypeError):
             return jsonify(error="invalid event id"), 400
-        if (not isinstance(event["origin"], str) or event["origin"] == NODE
+        if (not isinstance(event["origin"], str) or not event["origin"]
                 or not valid_command(event["command"]) or type(event["created"]) is not int
                 or type(event["expires"]) is not int or event["expires"] <= (event["created"] // 1000000000 if event["created"] >= 1000000000000 else event["created"])
                 or type(event["retry_uncertain"]) is not int
@@ -399,7 +453,7 @@ def receive_peer():
                 or event["scope"] != "global"
                 or (event["replay_on_start"] and ban_change(event["command"]) is None)):
             return jsonify(error="invalid event"), 400
-    insert_events(events)
+    insert_events(events, received=True)
     return jsonify(accepted=len(events))
 
 
@@ -501,32 +555,44 @@ def poll_instance(instance_id):
                    reset_bans=reset_bans, reset_id=reset_id)
 
 
-def replicate():
-    global _next_peer_attempt, _peer_failures
-    if time.monotonic() < _next_peer_attempt:
-        return
+def replicate(url):
     with database() as db:
-        rows = db.execute("""SELECT id,origin,command,created,expires,retry_uncertain,replay_on_start,scope
-                             FROM commands WHERE origin=? AND peer_ack=0 AND scope='global'
-                             ORDER BY rowid LIMIT 100""", (NODE,)).fetchall()
+        rows = db.execute("""SELECT c.id,c.origin,c.command,c.created,c.expires,
+                             c.retry_uncertain,c.replay_on_start,c.scope
+                             FROM peer_deliveries p JOIN commands c ON c.id=p.command_id
+                             WHERE p.peer=? AND p.acked=0
+                             ORDER BY c.rowid LIMIT 100""", (url,)).fetchall()
     if not rows:
-        return
+        return True
     body = json.dumps({"commands": [dict(row) for row in rows]}).encode()
-    req = Request(PEER_URL + "/api/peer/commands", data=body, method="POST",
+    req = Request(url + "/api/peer/commands", data=body, method="POST",
                   headers={"Authorization": "Bearer " + PEER_TOKEN,
                            "Content-Type": "application/json"})
     try:
         with open_peer(req, timeout=5) as response:
             if response.status != 200:
-                return
+                return False
     except (URLError, TimeoutError, OSError):
-        _peer_failures += 1
-        _next_peer_attempt = time.monotonic() + min(60, 2 ** min(_peer_failures, 6))
-        return
-    _peer_failures = 0
-    _next_peer_attempt = 0.0
+        return False
     with database() as db:
-        db.executemany("UPDATE commands SET peer_ack=1 WHERE id=?", ((row["id"],) for row in rows))
+        db.executemany("UPDATE peer_deliveries SET acked=1 WHERE command_id=? AND peer=?",
+                       ((row["id"], url) for row in rows))
+        db.executemany("""UPDATE commands SET peer_ack=1 WHERE id=? AND NOT EXISTS
+                          (SELECT 1 FROM peer_deliveries WHERE command_id=commands.id AND acked=0)""",
+                       ((row["id"],) for row in rows))
+    return True
+
+
+def peer_worker(url):
+    failures = 0
+    while True:
+        try:
+            succeeded = replicate(url)
+        except Exception:
+            app.logger.exception("relay replication to %s failed", url)
+            succeeded = False
+        failures = 0 if succeeded else failures + 1
+        time.sleep(min(60, 2 ** min(failures, 6)) if failures else 0.25)
 
 
 def prune_expired():
@@ -541,6 +607,8 @@ def prune_expired():
                       (SELECT id FROM commands WHERE expires<? AND peer_ack=1 AND logged=1)""",
                    (cutoff,))
         db.execute("DELETE FROM commands WHERE expires<? AND peer_ack=1 AND logged=1", (cutoff,))
+        db.execute("""DELETE FROM peer_deliveries WHERE NOT EXISTS
+                      (SELECT 1 FROM commands WHERE id=peer_deliveries.command_id)""")
 
 
 def command_for_log(command):
@@ -573,17 +641,13 @@ def log_commands():
             time.sleep(1)
 
 
-def worker():
-    last_prune = 0.0
+def prune_worker():
     while True:
         try:
-            replicate()
-            if time.monotonic() - last_prune >= 5:
-                prune_expired()
-                last_prune = time.monotonic()
+            prune_expired()
         except Exception:
-            app.logger.exception("relay worker failed")
-        time.sleep(0.25)
+            app.logger.exception("relay pruning failed")
+        time.sleep(5)
 
 
 def load_config(path):
@@ -634,12 +698,14 @@ if __name__ == "__main__":
     ADMIN_TOKEN = os.environ.get("FOXNET_API_TOKEN", "")
     INSTANCE_TOKEN = os.environ.get("FOXNET_INSTANCE_TOKEN", "")
     PEER_TOKEN = os.environ.get("FOXNET_PEER_TOKEN", "")
-    PEER_URL = os.environ.get("FOXNET_PEER_URL", "").rstrip("/")
+    PEER_URLS = parse_peer_urls(os.environ.get("FOXNET_PEER_URL", ""))
     PEER_ALLOWED_IPS = os.environ.get("FOXNET_PEER_ALLOWED_IPS", "")
     LOCAL_ALLOWED_IPS = os.environ.get("FOXNET_LOCAL_ALLOWED_IPS", "127.0.0.1,::1")
     DB_FILE = Path(os.environ.get("FOXNET_DB", "foxnet-relay.sqlite3"))
     initialize()
-    threading.Thread(target=worker, daemon=True).start()
+    for peer_url in PEER_URLS:
+        threading.Thread(target=peer_worker, args=(peer_url,), daemon=True).start()
+    threading.Thread(target=prune_worker, daemon=True).start()
     threading.Thread(target=log_commands, daemon=True).start()
     app.serve(host, port)
 

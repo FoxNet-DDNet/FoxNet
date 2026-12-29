@@ -1,5 +1,6 @@
 # Copy this file to relay.conf, then fill in all blank required values.
-# Use a different node_id and peer_url on each VPS.
+# Use a different node_id on each VPS. peer_url and peer_allowed_ips are
+# comma-separated lists of every other VPS, never this one.
 node_id=
 admin_token=
 instance_token=

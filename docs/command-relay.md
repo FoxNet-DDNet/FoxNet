@@ -35,30 +35,33 @@ with `.pyz` files. Python 3.7 or newer is already required for the relay build
 and is the only runtime dependency of this archive. The relay can be built and
 run without building the game server target.
 
-## Configure both VPSs
+## Configure each VPS
 
-Copy the archive and `relay.conf.example` to both VPSs. On each VPS, copy
+Copy the archive and `relay.conf.example` to every VPS. On each VPS, copy
 `relay.conf.example` to `/etc/foxnet-relay.conf`, fill every blank required
 value, and set its mode to 0600. Builds may refresh the `.example` files;
-they do not touch your filled-in config. The example below is for VPS 1.
-VPS 2 swaps its node ID, peer URL, and peer allowlist. Use long random tokens. `peer_token` must match on both VPSs;
-`admin_token` and `instance_token` can differ.
+they do not touch your filled-in config. The example below is for VPS 1
+of three. The relays form a full mesh: each VPS needs a unique `node_id` and
+lists every other VPS, but not itself, in `peer_url` and `peer_allowed_ips`,
+separated by commas. With two VPSs, each lists just the other one. Use long
+random tokens. `peer_token` must match on all VPSs; `admin_token` and
+`instance_token` can differ.
 
 ```ini
 node_id=vps1
 admin_token=replace-with-random-admin-token
 instance_token=replace-with-random-instance-token
 peer_token=replace-with-shared-random-peer-token
-peer_url=http://10.0.0.2:666
-peer_allowed_ips=10.0.0.2
+peer_url=http://10.0.0.2:666,http://10.0.0.3:666
+peer_allowed_ips=10.0.0.2,10.0.0.3
 local_allowed_ips=127.0.0.1
 listen_host=0.0.0.0
 listen_port=666
 database=/var/lib/foxnet-relay/relay.sqlite3
 ```
 
-The service binds all interfaces in this example so the other VPS can reach it.
-Allow port 666 only from the peer VPS in the firewall. The relay checks the
+The service binds all interfaces in this example so the other VPSs can reach it.
+Allow port 666 only from the peer VPSs in the firewall. The relay checks the
 actual source IP and bearer token for each request; it does not trust forwarded
 IP headers. Use a private authenticated network, such as WireGuard, for HTTP
 between VPSs. For a public network use HTTPS for `peer_url` and terminate HTTPS
@@ -102,10 +105,31 @@ port in the `command-relay/` folder of its save directory (usually
 older `command-relay-<port>.sqlite3` outbox from the save directory, including
 pending commands, before opening the new path.
 
+## Add or remove a VPS
+
+To add a VPS, configure it with all existing VPSs as peers, add it to
+`peer_url` and `peer_allowed_ips` on every existing VPS, and restart the
+relays. Each relay then sends the new peer its full ban list once, including
+bans that came from other VPSs, even ones that have since been removed. Older
+generic commands are not sent.
+
+To remove a VPS, delete it from both lists on the others and restart their
+relays; anything still queued for it is dropped. Peers are identified by URL,
+so changing a URL counts as removing the old peer and adding a new one.
+
+Apart from that initial ban list, relays only send events they originated, so
+every pair of VPSs must be able to connect. An unreachable peer is retried
+independently and does not delay the others.
+
+Existing databases are upgraded on startup, and a single `peer_url` remains
+valid. Update all relays to this version before adding a third VPS. Until a peer
+is updated, it may refuse the ban list; events for it stay queued and are
+retried.
+
 ## Commands and delivery
 
 `relay_local <command>` runs on all instances on this VPS. `relay_all <command>`
-runs on all instances on both VPSs. `relay_status` shows the local pending
+runs on all instances on all VPSs. `relay_status` shows the local pending
 outbox. Ordinary `ban`, `ban_range`, `ban_timestamp`, `unban`, `unban_range`, and
 `unban_all` publish accepted ban state changes globally from FoxNet's native
 ban store, including AntiBot bans. Do not wrap bans in `relay_all`; ordinary ban
@@ -116,7 +140,11 @@ The local admin API accepts `POST /api/commands` with JSON such as
 `{"command":"say Hello", "scope":"global"}` and an
 `Authorization: Bearer <admin_token>` header. Use `scope:"local"` to keep the
 command on this VPS. `GET /api/commands/<id>` reports local and peer delivery.
-A peer acknowledgment means the other relay stored the event; individual
+`peers` lists each peer this relay sent the command to, with its `url`, `ack`,
+and `instances`, which is null when the peer has not acknowledged the event or
+cannot be reached. `peer_ack` is true once no peer acknowledgment is
+outstanding, and `peer_instances` combines the instances of all reachable peers.
+A peer acknowledgment means that relay stored the event; individual
 instance acknowledgments appear separately. Each relay logs a newly accepted
 command once by event ID. Repeated polls and retries of that event stay quiet.
 Global events appear once in each VPS relay log. The relay creates its SQLite
@@ -127,8 +155,8 @@ Generic commands are not retried when execution is uncertain, to avoid
 repeating commands like `say` or `restart`. Native bans and unbans are retried.
 When an instance starts, it receives the current ban snapshot. Temporary bans
 use absolute expiry timestamps, so delayed delivery does not restart their
-full duration. Keep both VPS clocks synchronized so conflicting changes made
-while the peer link is down resolve in the intended order.
+full duration. Keep all VPS clocks synchronized so conflicting changes made
+while a peer link is down resolve in the intended order.
 
 ```sh
 python3 scripts/test_foxnet_relay.py out/build/<preset>/foxnet-relay.pyz
