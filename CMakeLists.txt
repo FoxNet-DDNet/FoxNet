@@ -3244,8 +3244,6 @@ if(SERVER)
     foxnet/cosmetics/epic_circle.h
     foxnet/cosmetics/firework.cpp
     foxnet/cosmetics/firework.h
-    foxnet/cosmetics/flyingpoint.cpp
-    foxnet/cosmetics/flyingpoint.h
     foxnet/cosmetics/halo.cpp
     foxnet/cosmetics/halo.h
     foxnet/cosmetics/headitem.cpp
@@ -3927,6 +3925,7 @@ set(CPACK_SOURCE_PACKAGE_FILE_NAME ${CPACK_PACKAGE_NAME}-${CPACK_PACKAGE_VERSION
 set(CPACK_SOURCE_FILES
   # tidy-alphabetical-start
   CMakeLists.txt
+  LICENSE-AGPL.txt
   README.md
   cmake/
   data/
@@ -3995,6 +3994,7 @@ else()
 endif()
 list(APPEND CPACK_DIRS ${COPY_DIRS})
 set(CPACK_FILES
+  LICENSE-AGPL.txt
   license.txt
   ${COPY_FILES}
 )

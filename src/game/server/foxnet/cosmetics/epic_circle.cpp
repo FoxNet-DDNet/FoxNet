@@ -1,3 +1,4 @@
+// Based on F-DDrace by fokkonaut (zlib license), original version by ReiTw
 #include "epic_circle.h"
 
 #include <base/log.h>

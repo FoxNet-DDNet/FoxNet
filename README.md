@@ -467,3 +467,24 @@ Names of groups that turn their quads into a minigame:
 |/report|Report a player|
 |/spider|Toggle Spider (only in practice mode)|
 |/ufo|Toggle UFO (only in practice mode)|
+
+# License
+
+FoxNet is a modified version of DDNet. The original Teeworlds/DDRace/DDNet code and data stay under their original licenses, see [license.txt](license.txt).
+
+Unless noted below, all FoxNet-specific code and modifications are Copyright (C) 2025-2026 qxdFox and licensed under the GNU Affero General Public License, version 3 or (at your option) any later version, see [LICENSE-AGPL.txt](LICENSE-AGPL.txt).
+
+If you distribute FoxNet code, or let players use a modified version on your server, you must offer them the complete source code of your version as the AGPL requires.
+
+Not covered by the AGPL:
+- Code based on [F-DDrace](https://github.com/fokkonaut/F-DDrace), Copyright (C) 2019-2026 fokkonaut (zlib license, same terms as in [license.txt](license.txt)):
+  - `src/game/server/foxnet/entities/custom_projectile.*`
+  - `src/game/server/foxnet/vehicles/snake.*`
+  - `src/game/server/foxnet/entities/text`, original version by fstd, improved by jupeyy
+  - `epic_circle.*`, `lovely.*`, `rotating_ball.*` and `staff_ind.*` in `src/game/server/foxnet/cosmetics`, original versions by ReiTw
+- `src/game/server/foxnet/components/scripting`, based on the ChaiScript integration from T-Client, which keeps its original license
+- `src/game/server/foxnet/fontconvert.*`, co-authored by ByFox
+- `src/game/server/foxnet/integration/motion_abi.h`, the interface shared with the antibot module (zlib license, see [license.txt](license.txt))
+- Third-party code in `src/engine/external` and `ddnet-libs`, which keeps its own licenses
+
+FoxNet versions published before this section was added remain available under the license they were published with.

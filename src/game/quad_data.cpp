@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2025-2026 qxdFox
+// SPDX-License-Identifier: AGPL-3.0-or-later
 #include "quad_data.h"
 
 #include "envelopes.h"

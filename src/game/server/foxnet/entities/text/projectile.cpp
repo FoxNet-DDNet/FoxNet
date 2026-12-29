@@ -1,3 +1,4 @@
+// Based on F-DDrace by fokkonaut (zlib license), original version by fstd, improved by jupeyy
 #include "text.h"
 
 #include <base/math.h>

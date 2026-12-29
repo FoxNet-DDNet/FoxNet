@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2025-2026 qxdFox
+// SPDX-License-Identifier: AGPL-3.0-or-later
 #ifndef GAME_QUAD_DATA_H
 #define GAME_QUAD_DATA_H
 

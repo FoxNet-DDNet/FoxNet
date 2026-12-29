@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2025-2026 qxdFox
+// SPDX-License-Identifier: AGPL-3.0-or-later
 #include "run_demo_recorder.h"
 
 #include "webhook_format.h"

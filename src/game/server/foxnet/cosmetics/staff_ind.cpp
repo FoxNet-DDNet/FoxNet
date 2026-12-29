@@ -1,3 +1,4 @@
+// Based on F-DDrace by fokkonaut (zlib license), original version by ReiTw
 #include "staff_ind.h"
 
 #include <base/log.h>

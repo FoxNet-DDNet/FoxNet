@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2025-2026 qxdFox
+// SPDX-License-Identifier: AGPL-3.0-or-later
 #include "foxnet_entity.h"
 
 #include <base/dbg.h>

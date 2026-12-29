@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2025-2026 qxdFox
+// SPDX-License-Identifier: AGPL-3.0-or-later
 #include "minigame.h"
 
 #include <base/vmath.h>

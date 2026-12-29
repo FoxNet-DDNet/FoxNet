@@ -1,3 +1,4 @@
+// Based on F-DDrace by fokkonaut (zlib license), original version by fstd, improved by jupeyy
 #ifndef GAME_SERVER_FOXNET_ENTITIES_TEXT_TEXT_H
 #define GAME_SERVER_FOXNET_ENTITIES_TEXT_TEXT_H
 

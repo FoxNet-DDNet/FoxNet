@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2025-2026 qxdFox
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """End-to-end test for a built foxnet-relay.pyz (Python stdlib only)."""
 
 import json

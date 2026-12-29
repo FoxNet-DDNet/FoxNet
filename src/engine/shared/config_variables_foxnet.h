@@ -1,5 +1,6 @@
 /* (c) Magnus Auvinen. See licence.txt in the root of the distribution for more information. */
 /* If you are missing that file, acquire a complete release at teeworlds.com.                */
+// FoxNet modifications: Copyright (C) 2025-2026 qxdFox, AGPL-3.0-or-later
 
 // This file can be included several times.
 

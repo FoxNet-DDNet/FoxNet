@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2025-2026 qxdFox
+// SPDX-License-Identifier: AGPL-3.0-or-later
 #ifndef ENGINE_SERVER_RUN_DEMO_RECORDER_H
 #define ENGINE_SERVER_RUN_DEMO_RECORDER_H
 

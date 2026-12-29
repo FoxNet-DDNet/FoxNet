@@ -1,3 +1,4 @@
+// Based on F-DDrace by fokkonaut (zlib license), original version by ReiTw
 #ifndef GAME_SERVER_FOXNET_COSMETICS_EPIC_CIRCLE_H
 #define GAME_SERVER_FOXNET_COSMETICS_EPIC_CIRCLE_H
 
