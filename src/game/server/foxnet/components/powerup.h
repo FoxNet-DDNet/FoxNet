@@ -112,18 +112,10 @@ class CPowerUps : public CServerComponent
 	void CollectPowerup(const CPowerUp &Powerup, CPlayer *pPlayer);
 	void SnapPowerup(const CPowerUp &Powerup, int SnappingClient);
 
-	std::optional<vec2> GetAheadPos(int Team);
-
 public:
-	// Candidates sorted by travel left to the finish, nearest the finish first
 	struct SSpawnCache
 	{
 		std::vector<vec2> m_vPos;
-		std::vector<int> m_vTravel;
-		// Per tile travel left in hundredths of a tile, -1 where unreachable
-		std::vector<int> m_vTravelField;
-		int m_Width = 0;
-		int m_Height = 0;
 	};
 
 private:
