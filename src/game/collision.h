@@ -180,9 +180,17 @@ private:
 	// <FoxNet
 	bool m_HasSolidQuads = false;
 	bool m_UseMovingTiles = false;
+	// What the map itself has set sv_quad_solid_smooth to, or -1 to do what the server says
+	int m_MapSmoothSolids = -1;
 	std::vector<int> m_vAnimatedQuadIndices;
 	std::vector<CColQuadData> m_vQuads;
 	void UnloadQuads();
+
+	bool HitsTiles(vec2 Pos, vec2 Size) const;
+	int GetGroundQuadIdBefore(vec2 Pos, float Size) const;
+	bool QuadWayOut(int QuadId, vec2 Pos, vec2 Size, vec2 *pOutPos, vec2 *pOutDirection) const;
+	bool SlideOffQuad(int QuadId, vec2 From, float ToY, vec2 Size, vec2 *pOutPos) const;
+	bool MoveBoxSmooth(vec2 *pInoutPos, vec2 *pInoutVel, vec2 Size, vec2 Elasticity, bool *pGrounded) const;
 
 	static constexpr int ms_QuadGridMaxCells = 1 << 16;
 	static constexpr float ms_QuadGridMinCellSize = 128.0f;
@@ -198,6 +206,8 @@ private:
 	void RebuildQuadGrid();
 
 public:
+	bool SmoothSolids() const;
+	void SetMapSmoothSolids(int Smooth) { m_MapSmoothSolids = Smooth; }
 	const std::vector<CColQuadData> &Quads() const { return m_vQuads; }
 	bool HasAnimatedQuads() const { return !m_vAnimatedQuadIndices.empty(); }
 
@@ -207,6 +217,12 @@ public:
 	int GetQuadIdOverlapping(vec2 Pos, vec2 Size) const;
 
 	int GetGroundQuadIdAt(vec2 Pos, float Size) const;
+	/*
+	 * For sv_quad_solid_smooth, see quad_solids.cpp: where a box is after the quads have moved it
+	 * along and out of their way. The rest is the part of the movement that is not a whole unit yet,
+	 * the carry is the speed to keep once no quad moves the box anymore.
+	 */
+	vec2 RideQuads(vec2 Pos, vec2 Size, vec2 *pRest, vec2 *pCarry, bool *pCarried) const;
 	// Indices of the quads whose bounds reach this box, replacing whatever vOut held
 	void QueryQuads(vec2 Min, vec2 Max, std::vector<int> &vOut) const;
 

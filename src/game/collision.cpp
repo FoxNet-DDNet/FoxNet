@@ -563,7 +563,7 @@ bool CCollision::TestBox(vec2 Pos, vec2 Size, int *pOutQuadId) const
 	 * collision away. It is off by default all the same, since closing it moves where a tee
 	 * stands on every map that has these layers: sv_quad_solid_box.
 	 */
-	if(m_HasSolidQuads && g_Config.m_SvQuadSolidBox)
+	if(m_HasSolidQuads && (g_Config.m_SvQuadSolidBox || SmoothSolids()))
 	{
 		const int QuadId = GetQuadIdOverlapping(Pos, Size);
 		if(QuadId >= 0)
@@ -600,6 +600,11 @@ bool CCollision::IsOnGround(vec2 Pos, float Size, int *pOutQuadId) const
 
 bool CCollision::MoveBox(vec2 *pInoutPos, vec2 *pInoutVel, vec2 Size, vec2 Elasticity, bool *pGrounded) const
 {
+	// <FoxNet
+	if(m_UseMovingTiles && m_HasSolidQuads && SmoothSolids())
+		return MoveBoxSmooth(pInoutPos, pInoutVel, Size, Elasticity, pGrounded);
+	// FoxNet>
+
 	// do the move
 	vec2 Pos = *pInoutPos;
 	vec2 Vel = *pInoutVel;
@@ -1616,6 +1621,8 @@ int CCollision::GetGroundQuadIdAt(vec2 Pos, float Size) const
 		return -1;
 
 	const vec2 FeetPos = vec2(Pos.x, Pos.y + Size / 2 + 5);
+	// The better physics move characters before anything asks this, so they are where the quads are
+	const bool Smooth = SmoothSolids();
 
 	for(size_t QuadId = 0; QuadId < m_vQuads.size(); QuadId++)
 	{
@@ -1623,7 +1630,7 @@ int CCollision::GetGroundQuadIdAt(vec2 Pos, float Size) const
 
 		// At the character rather than at the probe, so this is the same velocity the callers
 		// go on to hand over, see CCollidableZone::HandleSolidQuads
-		const vec2 QuadMotion = QuadData.MotionAt(Pos);
+		const vec2 QuadMotion = Smooth ? vec2(0.0f, 0.0f) : QuadData.MotionAt(Pos);
 
 		/*
 		 * The whole line the feet stand on, not only the two ends of it: a quad narrower than
@@ -1636,7 +1643,7 @@ int CCollision::GetGroundQuadIdAt(vec2 Pos, float Size) const
 		const vec2 Right = FeetPos + vec2(Size / 2, 0.0f) + QuadMotion;
 		const vec2 aPoints[4] = {QuadData.m_aPoints[0], QuadData.m_aPoints[1], QuadData.m_aPoints[2], QuadData.m_aPoints[3]};
 
-		if(!g_Config.m_SvQuadSolidBox)
+		if(!g_Config.m_SvQuadSolidBox && !Smooth)
 		{
 			// The two ends alone, as this always asked
 			const vec2 aProbes[2] = {Right, Left};
@@ -1672,6 +1679,10 @@ int CCollision::GetQuadIdOverlapping(vec2 Pos, vec2 Size) const
 {
 	if(!m_UseMovingTiles || m_vQuads.empty())
 		return -1;
+
+	// Where the box will be once it is rounded, see quad_solids.cpp
+	if(SmoothSolids())
+		Pos = vec2(round_to_int(Pos.x), round_to_int(Pos.y));
 
 	// Nearly every box is nowhere near a quad and stops on these four compares, which matters
 	// because MoveBox asks this of every sub-step of every entity

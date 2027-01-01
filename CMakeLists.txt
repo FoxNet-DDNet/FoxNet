@@ -2486,6 +2486,7 @@ set_src(GAME_SHARED GLOB src/game
   prng.h
   quad_data.cpp
   quad_data.h
+  quad_solids.cpp
   race_state.h
   team_state.h
   teamscore.cpp

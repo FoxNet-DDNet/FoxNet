@@ -260,6 +260,8 @@ Names of quad layers that become interactable (needs moving_tiles):
 |QStopa|Pushes players out of the quad|
 |QCfrm|Teleports to the last tele checkpoint|
 
+Maps with `sv_quad_solid_smooth 1` in their settings get better physics for QHook and QUnHook: tees move with them in every direction, walk on slopes and are never pushed through tiles. It is off by default, since older maps were made without it.
+
 Names of groups that turn their quads into a minigame:
 
 |Group|Description|

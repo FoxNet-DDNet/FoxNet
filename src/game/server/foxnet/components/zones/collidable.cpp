@@ -11,6 +11,7 @@
 #include <game/quad_data.h>
 #include <game/server/entities/character.h>
 #include <game/server/entity.h>
+#include <game/server/foxnet/entities/pickupdrop.h>
 #include <game/server/gamecontext.h>
 #include <game/server/gamecontroller.h>
 #include <game/server/gameworld.h>
@@ -140,9 +141,10 @@ void CCollidableZone::HandleSolidQuads()
 		if(!pChr->IsAlive())
 			continue;
 
-		bool Carried = SolidQuadPush(pChr);
+		const bool Smooth = Collision()->SmoothSolids();
+		bool Carried = Smooth ? RideSolidQuads(pChr) : SolidQuadPush(pChr);
 
-		if(!Carried)
+		if(!Carried && !Smooth)
 		{
 			const int QuadId = Collision()->GetGroundQuadIdAt(pChr->GetPos(), pChr->GetProximityRadius());
 			if(const CColQuadData *pQuad = Collision()->Quad(QuadId))
@@ -170,8 +172,37 @@ void CCollidableZone::HandleSolidQuads()
 		if(!MovingTilesFor(pEnt))
 			continue;
 
+		if(Collision()->SmoothSolids())
+		{
+			CPickupDrop *pPickup = static_cast<CPickupDrop *>(pEnt);
+			vec2 Carry;
+			bool Carried;
+			const vec2 Pos = Collision()->RideQuads(pPickup->GetPos(), CCharacterCore::PhysicalSizeVec2(), &pPickup->m_QuadRest, &Carry, &Carried);
+			if(Pos != pPickup->GetPos())
+				pPickup->ForceSetPos(Pos);
+			continue;
+		}
 		SolidQuadPush(pEnt);
 	}
+}
+
+bool CCollidableZone::RideSolidQuads(CCharacter *pChr)
+{
+	const vec2 BoxSize = vec2(pChr->GetProximityRadius(), pChr->GetProximityRadius());
+	bool Carried;
+	vec2 Carry;
+	const vec2 Pos = Collision()->RideQuads(pChr->GetPos(), BoxSize, &pChr->m_QuadRest, &Carry, &Carried);
+	if(Pos != pChr->GetPos())
+	{
+		pChr->ForceSetPos(Pos);
+		pChr->ResetCore();
+	}
+	if(Carried)
+	{
+		pChr->m_QuadCarryVel = Carry;
+		pChr->m_QuadCarryTick = Server()->Tick();
+	}
+	return Carried;
 }
 
 bool CCollidableZone::SolidQuadPush(CEntity *pEnt)

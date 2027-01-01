@@ -425,6 +425,8 @@ public:
 	 */
 	vec2 m_QuadCarryVel = vec2(0, 0);
 	int m_QuadCarryTick = -1;
+	// The part of a quad's movement that is not a whole unit yet, for sv_quad_solid_smooth
+	vec2 m_QuadRest = vec2(0, 0);
 
 	void SetSpawnSolo(bool Set);
 

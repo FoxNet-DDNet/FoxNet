@@ -50,6 +50,8 @@ class CCollidableZone : public CQuadZone
 	void HandlePickups();
 
 	void HandleSolidQuads();
+	// For sv_quad_solid_smooth, see quad_solids.cpp. Answers whether a quad has moved it.
+	bool RideSolidQuads(CCharacter *pChr);
 	bool SolidQuadPush(CEntity *pEnt);
 
 	uint8_t m_Type;

@@ -98,6 +98,9 @@ public:
 		m_Vel = Vel;
 		WakeUp();
 	}
+	// The part of a quad's movement that is not a whole unit yet, for sv_quad_solid_smooth
+	vec2 m_QuadRest = vec2(0, 0);
+
 	const vec2 &GetVelocity() const override { return m_Vel; }
 	void ForceSetPos(vec2 Pos) override;
 	int TuneZone() const override { return m_TuneZone; }

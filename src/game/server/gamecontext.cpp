@@ -5567,6 +5567,10 @@ void CGameContext::LoadMapSettings(size_t MultiMapIdx)
 	const int ServerSoloServer = g_Config.m_SvSoloServer;
 	if(MultiMapIdx != (size_t)DefaultMapIndex)
 		g_Config.m_SvSoloServer = 0;
+
+	// The same goes for this one, since older maps play differently with it. The main map keeps it to
+	// itself as well, and a map that does not set it does what the server says.
+	const int ServerQuadSolidSmooth = g_Config.m_SvQuadSolidSmooth;
 	// FoxNet>
 
 	for(int i = Start; i < Start + Num; i++)
@@ -5613,6 +5617,10 @@ void CGameContext::LoadMapSettings(size_t MultiMapIdx)
 	m_vMultiMaps[MultiMapIdx]->m_SoloServer = g_Config.m_SvSoloServer != 0;
 	if(MultiMapIdx != (size_t)DefaultMapIndex)
 		g_Config.m_SvSoloServer = ServerSoloServer;
+
+	const int MapQuadSolidSmooth = g_Config.m_SvQuadSolidSmooth;
+	Collision(MultiMapIdx)->SetMapSmoothSolids(MapQuadSolidSmooth == ServerQuadSolidSmooth ? -1 : MapQuadSolidSmooth);
+	g_Config.m_SvQuadSolidSmooth = ServerQuadSolidSmooth;
 	// FoxNet>
 }
 
