@@ -22,6 +22,8 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <string>
+#include <vector>
 
 class CAccountSession;
 
@@ -295,7 +297,11 @@ public:
 
 	// states if the client is chatting, accessing a menu etc.
 	int m_PlayerFlags;
-	int m_PrevPlayerFlags; // FoxNet
+	// <FoxNet
+	int m_PrevPlayerFlags;
+	int m_ScoreboardOpenTick = -1;
+	bool m_ScoreboardFlagReliable = false; // some custom clients always send the scoreboard flag
+	// FoxNet>
 
 	// used for snapping to just update latency if the scoreboard is active
 	int m_aCurLatency[MAX_CLIENTS];
@@ -498,6 +504,25 @@ public:
 private:
 	void FoxNetReset();
 	void OverrideName(int SnappingClient, CNetObj_ClientInfo &ClientInfo);
+	void UpdateScoreboardState();
+	bool ScoreboardOpen() const { return m_ScoreboardFlagReliable && m_ScoreboardOpenTick >= 0; }
+
+	// The client takes the name from its current snap, so the real one has to arrive before the message
+	struct CDelayedChat
+	{
+		int m_Mode;
+		int m_ClientId;
+		int m_TargetId;
+		int m_NamedId;
+		int m_Flags;
+		int m_Tick;
+		bool m_Sent;
+		std::string m_Text;
+	};
+	std::vector<CDelayedChat> m_vDelayedChats;
+	bool HasDelayedChat(int NamedId) const;
+	void SendDelayedChat(CDelayedChat &Chat);
+	void DelayedChatTick();
 
 	int m_RainbowColor = 0;
 	void OverrideSnap(int SnappingClient, CNetObj_ClientInfo &ClientInfo);
@@ -526,6 +551,10 @@ private:
 	bool HasImportantBroadcast() const;
 
 public:
+	// Returns false if the message can be sent right away
+	bool DelayCaptainChat(int Mode, int ClientId, int TargetId, const char *pText, int Flags);
+	void FlushDelayedChats(int ClientId);
+
 	void ExpireItems();
 	void ForceStopLootBoxOpening() { m_LootBoxData.m_Ticks = -1; }
 	bool OpeningLootBox() const { return m_LootBoxData.m_Ticks > 0; }

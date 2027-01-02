@@ -97,6 +97,8 @@ bool CPlayer::IsRecentlyActive() const
 
 void CPlayer::FoxNetTick()
 {
+	DelayedChatTick();
+
 	if(!Acc()->m_LoggedIn && m_RetryAutoLogin)
 	{
 		constexpr int AutoLoginCooldown = round_to_int((int)SERVER_TICK_SPEED * 3); // 3 seconds cooldown between auto login attempts
@@ -933,6 +935,96 @@ void CPlayer::RainbowSnap(int SnappingClient, CNetObj_ClientInfo &ClientInfo)
 	}
 }
 
+void CPlayer::UpdateScoreboardState()
+{
+	if(!(m_PlayerFlags & PLAYERFLAG_SCOREBOARD))
+	{
+		m_ScoreboardOpenTick = -1;
+		if(m_PlayerFlags & PLAYERFLAG_PLAYING)
+			m_ScoreboardFlagReliable = true;
+	}
+	else if(m_ScoreboardOpenTick < 0)
+	{
+		m_ScoreboardOpenTick = Server()->Tick();
+	}
+}
+
+bool CPlayer::HasDelayedChat(int NamedId) const
+{
+	return std::any_of(m_vDelayedChats.begin(), m_vDelayedChats.end(), [&](const CDelayedChat &Chat) { return Chat.m_NamedId == NamedId; });
+}
+
+bool CPlayer::DelayCaptainChat(int Mode, int ClientId, int TargetId, const char *pText, int Flags)
+{
+	const int NamedId = Mode == (int)protocol7::NUM_CHATS + TEAM_WHISPER_SEND ? TargetId : ClientId;
+	if(NamedId < 0 || !ScoreboardOpen() || !GameServer()->m_pController->Teams().IsCaptain(NamedId))
+		return false;
+
+	m_vDelayedChats.push_back({Mode, ClientId, TargetId, NamedId, Flags, Server()->Tick(), false, pText});
+	return true;
+}
+
+void CPlayer::SendDelayedChat(CDelayedChat &Chat)
+{
+	if(Chat.m_Sent)
+		return;
+	Chat.m_Sent = true;
+
+	protocol7::CNetMsg_Sv_Chat Msg;
+	Msg.m_Mode = Chat.m_Mode;
+	Msg.m_ClientId = Chat.m_ClientId;
+	Msg.m_TargetId = Chat.m_TargetId;
+	Msg.m_pMessage = Chat.m_Text.c_str();
+	Server()->SendPackMsgTranslateChat(&Msg, Chat.m_Flags, m_ClientId);
+}
+
+void CPlayer::DelayedChatTick()
+{
+	constexpr int SendDelay = SERVER_TICK_SPEED / 5;
+	constexpr int RestoreNameTicks = SERVER_TICK_SPEED / 2;
+
+	for(CDelayedChat &Chat : m_vDelayedChats)
+	{
+		if(Server()->Tick() >= Chat.m_Tick + SendDelay)
+			SendDelayedChat(Chat);
+	}
+	std::erase_if(m_vDelayedChats, [&](const CDelayedChat &Chat) { return Server()->Tick() >= Chat.m_Tick + RestoreNameTicks; });
+}
+
+void CPlayer::FlushDelayedChats(int ClientId)
+{
+	for(CDelayedChat &Chat : m_vDelayedChats)
+	{
+		if(Chat.m_ClientId == ClientId || Chat.m_TargetId == ClientId)
+			SendDelayedChat(Chat);
+	}
+	std::erase_if(m_vDelayedChats, [&](const CDelayedChat &Chat) { return Chat.m_ClientId == ClientId || Chat.m_TargetId == ClientId; });
+}
+
+// Skips leading [CAPTAIN] tags, including lookalikes
+static const char *SkipCaptainTag(const char *pName)
+{
+	const char *pResult = str_utf8_skip_whitespaces(pName);
+	int End = 0;
+	while(pResult[End] != '\0')
+	{
+		End = str_utf8_forward(pResult, End);
+
+		char aPrefix[MAX_NAME_LENGTH];
+		str_truncate(aPrefix, sizeof(aPrefix), pResult, End);
+		char aLower[MAX_NAME_LENGTH];
+		str_utf8_tolower(aPrefix, aLower, sizeof(aLower));
+
+		if(str_utf8_comp_confusable(aPrefix, "[CAPTAIN]") == 0 || str_utf8_comp_confusable(aLower, "[captain]") == 0)
+		{
+			pResult = str_utf8_skip_whitespaces(pResult + End);
+			End = 0;
+			pName = pResult;
+		}
+	}
+	return pName[0] != '\0' ? pName : "nameless tee";
+}
+
 void CPlayer::OverrideName(int SnappingClient, CNetObj_ClientInfo &ClientInfo)
 {
 	if(m_Obfuscated)
@@ -998,6 +1090,26 @@ void CPlayer::OverrideName(int SnappingClient, CNetObj_ClientInfo &ClientInfo)
 		}
 	};
 
+	// Scrolls a name that is too long for the buffer, pausing at both ends
+	auto DoNameScroll = [](int Tick, char *pBuffer, int BufferSize, const char *pName) {
+		const int PauseTicks = SERVER_TICK_SPEED;
+		const int TicksPerStep = SERVER_TICK_SPEED / 5;
+
+		int NumSteps = 0;
+		for(int Offset = 0; str_length(pName + Offset) >= BufferSize; Offset = str_utf8_forward(pName, Offset))
+			NumSteps++;
+
+		const int HalfPeriod = PauseTicks + NumSteps * TicksPerStep;
+		const int Phase = Tick % (2 * HalfPeriod);
+		const int Progress = std::max(0, Phase % HalfPeriod - PauseTicks) / TicksPerStep;
+		const int Step = Phase < HalfPeriod ? Progress : NumSteps - Progress;
+
+		int Offset = 0;
+		for(int i = 0; i < Step; i++)
+			Offset = str_utf8_forward(pName, Offset);
+		str_copy(pBuffer, pName + Offset, BufferSize);
+	};
+
 	const CPlayer *pSnapPlayer = SnappingClient >= 0 ? GameServer()->m_apPlayers[SnappingClient] : nullptr;
 	if(Cosmetics()->m_NameEffect != ENameEffect::None && !(pSnapPlayer && pSnapPlayer->CosmeticsHidden()))
 	{
@@ -1042,6 +1154,27 @@ void CPlayer::OverrideName(int SnappingClient, CNetObj_ClientInfo &ClientInfo)
 
 	if(Cosmetics()->m_NameEffect == ENameEffect::CaseShift)
 	{
+	}
+
+	const CGameTeams &Teams = GameServer()->m_pController->Teams();
+	if(pSnapPlayer && pSnapPlayer->ScoreboardOpen() && !pSnapPlayer->HasDelayedChat(m_ClientId) &&
+		Teams.HasCaptain(GameServer()->GetDDRaceTeam(m_ClientId)))
+	{
+		const char *pRealName = Server()->ClientName(m_ClientId);
+		const char *pName = SkipCaptainTag(pRealName);
+		if(Teams.IsCaptain(m_ClientId))
+		{
+			char aCaptainName[32];
+			str_format(aCaptainName, sizeof(aCaptainName), "[CAPTAIN] %s", pName);
+
+			char aName[MAX_NAME_LENGTH];
+			DoNameScroll(Server()->Tick() - pSnapPlayer->m_ScoreboardOpenTick, aName, sizeof(aName), aCaptainName);
+			StrToInts(ClientInfo.m_aName, std::size(ClientInfo.m_aName), aName);
+		}
+		else if(pName != pRealName)
+		{
+			StrToInts(ClientInfo.m_aName, std::size(ClientInfo.m_aName), pName);
+		}
 	}
 }
 

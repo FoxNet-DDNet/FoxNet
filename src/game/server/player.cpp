@@ -680,6 +680,14 @@ void CPlayer::SendDisconnect(int FakeId)
 
 void CPlayer::OnDisconnect()
 {
+	// <FoxNet
+	for(CPlayer *pPlayer : GameServer()->m_apPlayers)
+	{
+		if(pPlayer)
+			pPlayer->FlushDelayedChats(m_ClientId);
+	}
+	// FoxNet>
+
 	KillCharacter();
 
 	m_Moderating = false;
@@ -733,6 +741,7 @@ void CPlayer::OnPredictedEarlyInput(const CNetObj_PlayerInput *pNewInput)
 {
 	m_PrevPlayerFlags = m_PlayerFlags;
 	m_PlayerFlags = pNewInput->m_PlayerFlags;
+	UpdateScoreboardState(); // FoxNet
 
 	if(!m_pCharacter && m_Team != TEAM_SPECTATORS && (pNewInput->m_Fire & 1))
 		m_Spawning = true;

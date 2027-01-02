@@ -876,7 +876,8 @@ void CGameContext::SendChat(int ChatterClientId, int Team, const char *pText, in
 			bool Send = (Server()->IsSixup(i) && (VersionFlags & FLAG_SIXUP)) ||
 				    (!Server()->IsSixup(i) && (VersionFlags & FLAG_SIX));
 
-			if(!m_apPlayers[i]->m_DND && Send)
+			if(!m_apPlayers[i]->m_DND && Send &&
+				!m_apPlayers[i]->DelayCaptainChat(protocol7::CHAT_ALL, ChatterClientId, -1, aText, MSGFLAG_VITAL | ClientRecordFlag())) // FoxNet
 				Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | ClientRecordFlag(), i);
 		}
 
@@ -903,14 +904,16 @@ void CGameContext::SendChat(int ChatterClientId, int Team, const char *pText, in
 			{
 				if(Team == TEAM_SPECTATORS)
 				{
-					if(m_apPlayers[i]->GetTeam() == TEAM_SPECTATORS)
+					if(m_apPlayers[i]->GetTeam() == TEAM_SPECTATORS &&
+						!m_apPlayers[i]->DelayCaptainChat(protocol7::CHAT_TEAM, ChatterClientId, -1, aText, MSGFLAG_VITAL | ClientRecordFlag())) // FoxNet
 					{
 						Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | ClientRecordFlag(), i);
 					}
 				}
 				else
 				{
-					if(pTeams->Team(i) == Team && m_apPlayers[i]->GetTeam() != TEAM_SPECTATORS)
+					if(pTeams->Team(i) == Team && m_apPlayers[i]->GetTeam() != TEAM_SPECTATORS &&
+						!m_apPlayers[i]->DelayCaptainChat(protocol7::CHAT_TEAM, ChatterClientId, -1, aText, MSGFLAG_VITAL | ClientRecordFlag())) // FoxNet
 					{
 						Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | ClientRecordFlag(), i);
 					}
@@ -6130,7 +6133,8 @@ void CGameContext::WhisperId(int ClientId, int VictimId, const char *pMessage)
 	{
 		// The translation layer will send the correct 0.6 packet after translating
 		Msg.m_Mode = (int)protocol7::NUM_CHATS + TEAM_WHISPER_SEND;
-		Server()->SendPackMsgTranslateChat(&Msg, MSGFLAG_VITAL | WhisperRecordFlag(ClientId), ClientId);
+		if(!m_apPlayers[ClientId]->DelayCaptainChat(Msg.m_Mode, Msg.m_ClientId, Msg.m_TargetId, Msg.m_pMessage, MSGFLAG_VITAL | WhisperRecordFlag(ClientId))) // FoxNet
+			Server()->SendPackMsgTranslateChat(&Msg, MSGFLAG_VITAL | WhisperRecordFlag(ClientId), ClientId);
 	}
 	else
 	{
@@ -6148,7 +6152,8 @@ void CGameContext::WhisperId(int ClientId, int VictimId, const char *pMessage)
 	{
 		// The translation layer will send the correct 0.6 packet after translating
 		Msg.m_Mode = (int)protocol7::NUM_CHATS + TEAM_WHISPER_RECV;
-		Server()->SendPackMsgTranslateChat(&Msg, MSGFLAG_VITAL | WhisperRecordFlag(VictimId), VictimId);
+		if(!m_apPlayers[VictimId]->DelayCaptainChat(Msg.m_Mode, Msg.m_ClientId, Msg.m_TargetId, Msg.m_pMessage, MSGFLAG_VITAL | WhisperRecordFlag(VictimId))) // FoxNet
+			Server()->SendPackMsgTranslateChat(&Msg, MSGFLAG_VITAL | WhisperRecordFlag(VictimId), VictimId);
 	}
 	else
 	{
