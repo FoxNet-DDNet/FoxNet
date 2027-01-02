@@ -1029,6 +1029,7 @@ private:
 	static void ConTeamPromote(IConsole::IResult *pResult, void *pUserData);
 	static void ConTeamDemote(IConsole::IResult *pResult, void *pUserData);
 	static void ConTeamKick(IConsole::IResult *pResult, void *pUserData);
+	static void ConTeamLeave(IConsole::IResult *pResult, void *pUserData);
 	static void ConTeamSettings(IConsole::IResult *pResult, void *pUserData);
 
 	static void ConRepredict(IConsole::IResult *pResult, void *pUserData);

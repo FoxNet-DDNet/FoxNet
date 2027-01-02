@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2025-2026 qxdFox
 // SPDX-License-Identifier: AGPL-3.0-or-later
-#include <base/log.h>
 #include <base/str.h>
 
 #include <engine/server.h>
@@ -218,7 +217,14 @@ void CGameTeams::KickFromTeam(int ClientId)
 
 	SetClientInvited(Team, ClientId, false);
 	SetKicked(Team, ClientId, true);
+	RemoveFromTeam(ClientId);
+}
 
+void CGameTeams::RemoveFromTeam(int ClientId)
+{
+	const int Team = m_Core.Team(ClientId);
+
+	// WEAPON_GAME keeps the rest of a locked team alive
 	CCharacter *pChr = Character(ClientId);
 	if(!pChr)
 		OnCharacterDeath(ClientId, WEAPON_GAME); // marks the team unfinishable if needed
@@ -227,29 +233,6 @@ void CGameTeams::KickFromTeam(int ClientId)
 
 	if(m_Core.Team(ClientId) == Team)
 		SetForceCharacterTeam(ClientId, TEAM_FLOCK);
-}
-
-void CGameTeams::LeaveByKill(int ClientId)
-{
-	const int Team = m_Core.Team(ClientId);
-	if(GetSaving(Team))
-	{
-		log_info("chatresp", "You can't leave while team save or load is in progress");
-		return;
-	}
-	if(GameServer()->IsRunningKickOrSpecVote(ClientId))
-	{
-		log_info("chatresp", "You are running a vote, please try again after the vote is done!");
-		return;
-	}
-
-	char aBuf[128];
-	str_format(aBuf, sizeof(aBuf), "'%s' left the team.", Server()->ClientName(ClientId));
-	GameServer()->SendChatTeam(Team, aBuf);
-
-	// WEAPON_GAME keeps the rest of the locked team alive
-	GetPlayer(ClientId)->KillCharacter(WEAPON_GAME);
-	GetPlayer(ClientId)->Respawn();
 }
 
 bool CGameTeams::PracticeVoteRunning(int Team) const

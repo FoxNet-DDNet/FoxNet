@@ -3382,14 +3382,6 @@ void CGameContext::OnKillNetMessage(const CNetMsg_Cl_Kill *pMsg, int ClientId)
 	if(!pChr)
 		return;
 
-	// <FoxNet
-	if(m_pController->Teams().KillBlocked(ClientId))
-	{
-		SendChatTarget(ClientId, "Your team captain does not allow members to kill the team. Type /kill to leave the team.");
-		return;
-	}
-	// FoxNet>
-
 	// Kill Protection
 	int CurrTime = (Server()->Tick() - pChr->m_StartTime) / Server()->TickSpeed();
 	if(g_Config.m_SvKillProtection != 0 && CurrTime >= (60 * g_Config.m_SvKillProtection) && pChr->m_DDRaceState == ERaceState::STARTED)
@@ -3397,6 +3389,14 @@ void CGameContext::OnKillNetMessage(const CNetMsg_Cl_Kill *pMsg, int ClientId)
 		SendChatTarget(ClientId, "Kill Protection enabled. If you really want to kill, type /kill");
 		return;
 	}
+
+	// <FoxNet
+	if(m_pController->Teams().KillBlocked(ClientId))
+	{
+		SendChatTarget(ClientId, "Your team captain does not allow members to kill the team. Use /leaveteam to leave the team.");
+		return;
+	}
+	// FoxNet>
 
 	pPlayer->m_LastKill = Server()->Tick();
 	pPlayer->KillCharacter(WEAPON_SELF);

@@ -1071,7 +1071,7 @@ bool CHideAndSeekZone::CanUseCommand(CPlayer *pPlayer, const char *pCommand)
 	if(!IsEligible(pPlayer->GetCid()))
 		return true;
 
-	if(str_startswith_nocase(pCommand, "team") || str_startswith_nocase(pCommand, "spec"))
+	if(str_startswith_nocase(pCommand, "team") || str_startswith_nocase(pCommand, "leaveteam") || str_startswith_nocase(pCommand, "spec"))
 		return false;
 
 	if(!m_aClientData[pPlayer->GetCid()].m_Alive)

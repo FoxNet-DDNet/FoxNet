@@ -1629,6 +1629,40 @@ void CGameContext::ConTeamKick(IConsole::IResult *pResult, void *pUserData)
 	Teams.KickFromTeam(Target);
 }
 
+void CGameContext::ConTeamLeave(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameContext *pSelf = (CGameContext *)pUserData;
+	const int ClientId = pResult->m_ClientId;
+	if(!CheckClientId(ClientId) || !pSelf->m_apPlayers[ClientId])
+		return;
+
+	CGameTeams &Teams = pSelf->m_pController->Teams();
+	const int Team = Teams.m_Core.Team(ClientId);
+	if(Team == TEAM_FLOCK || Team == TEAM_SUPER || pSelf->ForcedSoloFor(ClientId))
+	{
+		log_info("chatresp", "You are not in a team you can leave");
+		return;
+	}
+	if(Teams.GetSaving(Team))
+	{
+		log_info("chatresp", "You can't leave while team save or load is in progress");
+		return;
+	}
+	if(pSelf->IsRunningKickOrSpecVote(ClientId))
+	{
+		log_info("chatresp", "You are running a vote, please try again after the vote is done!");
+		return;
+	}
+
+	char aBuf[128];
+	str_format(aBuf, sizeof(aBuf), "'%s' left the team.", pSelf->Server()->ClientName(ClientId));
+	pSelf->SendChatTeam(Team, aBuf);
+
+	Teams.RemoveFromTeam(ClientId);
+	if(!pSelf->m_apPlayers[ClientId]->GetCharacter())
+		pSelf->m_apPlayers[ClientId]->Respawn();
+}
+
 void CGameContext::ConTeamSettings(IConsole::IResult *pResult, void *pUserData)
 {
 	CGameContext *pSelf = (CGameContext *)pUserData;
@@ -2437,6 +2471,7 @@ void CGameContext::RegisterFoxNetCommands()
 	Console()->Register("promote", "r[player name]", CFGFLAG_CHAT, ConTeamPromote, this, "Give a team member the same abilities as the team captain, except changing settings");
 	Console()->Register("demote", "r[player name]", CFGFLAG_CHAT, ConTeamDemote, this, "Take away the abilities of a promoted team member");
 	Console()->Register("kick", "r[player name]", CFGFLAG_CHAT, ConTeamKick, this, "Move a team member to team 0 (team captain and promoted members only)");
+	Console()->Register("leaveteam", "", CFGFLAG_CHAT, ConTeamLeave, this, "Leave your team without killing the other members, restarts you if you already started");
 	Console()->Register("teamsettings", "?s[setting] ?i['0'|'1']", CFGFLAG_CHAT, ConTeamSettings, this, "Show or change the team settings, 'saved' loads the settings saved to your account");
 
 	Console()->Register("repredict", "?i[predmargin]", CFGFLAG_CHAT, ConRepredict, this, "Recalculates the Server-Side prediction (based on Ping + pred margin)");

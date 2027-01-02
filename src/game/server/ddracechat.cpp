@@ -2455,17 +2455,16 @@ void CGameContext::ConProtectedKill(IConsole::IResult *pResult, void *pUserData)
 	if(!pChr)
 		return;
 
-	// <FoxNet
-	if(pSelf->m_pController->Teams().KillBlocked(pResult->m_ClientId))
-	{
-		pSelf->m_pController->Teams().LeaveByKill(pResult->m_ClientId);
-		return;
-	}
-	// FoxNet>
-
 	int CurrTime = (pSelf->Server()->Tick() - pChr->m_StartTime) / pSelf->Server()->TickSpeed();
 	if(g_Config.m_SvKillProtection != 0 && CurrTime >= (60 * g_Config.m_SvKillProtection) && pChr->m_DDRaceState == ERaceState::STARTED)
 	{
+		// <FoxNet
+		if(pSelf->m_pController->Teams().KillBlocked(pResult->m_ClientId))
+		{
+			log_info("chatresp", "Your team captain does not allow members to kill the team. Use /leaveteam to leave the team.");
+			return;
+		}
+		// FoxNet>
 		pPlayer->KillCharacter(WEAPON_SELF);
 		pPlayer->Respawn();
 	}
