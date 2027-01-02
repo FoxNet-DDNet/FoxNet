@@ -202,6 +202,7 @@ public:
 	bool IsKicked(int Team, int ClientId) const;
 	void SetKicked(int Team, int ClientId, bool Kicked);
 	void KickFromTeam(int ClientId);
+	void LeaveByKill(int ClientId);
 
 	bool PracticeVoteRunning(int Team) const;
 	void CancelPracticeVote(int Team);
